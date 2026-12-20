@@ -17,16 +17,15 @@
 
 ## 3. Creación de partidas
 
-- [ ] Definir qué ocurre si el creador abandona la partida antes de que comience.
-  > Hoy puede salir y la partida queda sin dueño (`OwnerId = null`). Falta decidir si se cancela, se transfiere o se bloquea la salida del creador.
-- [ ] Obligar que una partida privada tenga contraseña
+- [ ] Permitir que el creador habilite la elección manual de asientos para la sala. Mantener la asignación automática por defecto. La API debe guardar y hacer cumplir la regla.
 
 ## 4. Sala de espera de la partida
 
-- [ ] Definir cómo y cuándo una partida pasa de estar esperando jugadores a estar lista para comenzar.
-  > Hoy sólo un admin puede cambiar el estado por `PATCH /api/matches/{id}`. Ver `TODO.md` del backend.
-- [ ] Redirigir a los participantes a la vista de gameplay cuando la partida comience.
-  > Fuera del alcance de esta etapa: la sala muestra "La partida ya comenzó" y termina el flujo de matchmaking.
+- [ ] En salas con elección manual, permitir elegir un lugar libre al entrar o cambiar el propio mientras la partida siga en espera. Incluir al creador y a quienes entren por invitación.
+- [ ] Mostrar los lugares que ofrece el motor y su significado en el juego. Por ejemplo, en una mesa de truco de cuatro jugadores se debe poder reconocer qué dos lugares forman cada equipo.
+- [ ] Actualizar la disponibilidad para todos y resolver en el servidor las solicitudes simultáneas por el mismo lugar. Definir cómo se coordina la elección con el inicio automático al completar el cupo.
+- [ ] Más adelante, permitir que dos jugadores intercambien lugares ocupados de común acuerdo.
+- [ ] Integrar la vista jugable cuando la partida comience.
 
 ## 5. Gameplay
 
@@ -56,7 +55,7 @@
 - [ ] Verificar que el usuario pueda recorrer el flujo completo: catálogo → información del juego → matchmaking → creación o selección de partida → sala de espera.
   > Verificado por API y tests unitarios. Falta la prueba visual/E2E en navegador (el Chromium del entorno no tiene `libnspr4`/`libnss3`).
 - [ ] Verificar permisos y reglas de acceso en el backend; no depender exclusivamente de validaciones del frontend.
-  > Se verificó que el `JoinCode` no se expone a no participantes y que las partidas privadas piden contraseña. Queda pendiente la validación atómica de asientos.
+  > Se verificó que el `JoinCode` no se expone a no participantes y que las partidas privadas piden contraseña.
 - [ ] Verificar que las actualizaciones en tiempo real reflejen correctamente las acciones de otros participantes.
 - [ ] Probar escenarios con varios usuarios y conexiones simultáneas.
   > Se probaron dos invitados vía API (crear, listar, unirse con contraseña y unirse por código); falta la prueba con dos navegadores.

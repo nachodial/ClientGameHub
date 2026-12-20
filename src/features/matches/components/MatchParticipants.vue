@@ -21,6 +21,7 @@
       <div class="min-w-0 flex-1">
         <p class="flex flex-wrap items-center gap-2 font-semibold">
           <span class="truncate">{{ participant.nickname }}</span>
+          <span v-if="participant.abandonedAt" class="text-xs text-muted-foreground">Abandonó</span>
           <span
             v-if="owner?.id === participant.id"
             class="inline-flex items-center gap-1 rounded-md bg-secondary px-1.5 py-0.5 text-[11px] font-semibold text-secondary-foreground"

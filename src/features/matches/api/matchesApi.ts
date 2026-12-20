@@ -31,6 +31,16 @@ export const matchesApi = {
     return data
   },
 
+  async start(matchId: number): Promise<MatchDto> {
+    const { data } = await http.post<MatchDto>(`/matches/${matchId}/start`)
+    return data
+  },
+
+  async cancel(matchId: number): Promise<MatchDto> {
+    const { data } = await http.post<MatchDto>(`/matches/${matchId}/cancel`)
+    return data
+  },
+
   async leave(matchId: number): Promise<MatchDto> {
     const { data } = await http.delete<MatchDto>(`/matches/${matchId}/leave`)
     return data

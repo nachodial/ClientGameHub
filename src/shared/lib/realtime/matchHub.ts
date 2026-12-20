@@ -1,5 +1,5 @@
 import { appConfig } from '@/shared/config'
-import { accessToken } from '@/shared/lib/tokenStorage'
+import { hubAccessToken } from './accessToken'
 import { MatchHubClient } from './matchHubClient'
 import type { JsonValue } from './signalRConnection'
 
@@ -8,6 +8,6 @@ export function createMatchHubClient<TState extends JsonValue = JsonValue>(match
   return new MatchHubClient<TState>({
     hubUrl: appConfig.realtime.matchHubUrl,
     matchId,
-    accessTokenFactory: () => accessToken.value ?? '',
+    accessTokenFactory: hubAccessToken,
   })
 }

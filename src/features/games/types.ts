@@ -46,6 +46,7 @@ interface GameDto {
   /** TimeSpan serializado por el backend, por ejemplo "00:15:00". */
   maxDuration: string | null
   version: number
+  engineVersion: number
   gameModule: string
   hostingMode: GameHostingMode
   externalEndpoint: string | null

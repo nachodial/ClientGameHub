@@ -2,7 +2,8 @@
   import { onMounted, ref } from 'vue'
   import { LoaderCircle, TriangleAlert, UserPlus } from '@lucide/vue'
   import { RouterLink, useRoute, useRouter } from 'vue-router'
-  import { normalizeApiError } from '@/shared/lib/apiError'
+  import { toast } from 'vue-sonner'
+  import { matchError, startFailureMessage } from '../lib/errors'
   import { Button } from '@/shared/ui/components/button'
   import { matchesApi } from '../api/matchesApi'
   import { ParticipantType } from '../types'
@@ -37,11 +38,12 @@
         type: ParticipantType.Player,
       })
       if (current !== attemptId) return
+      if (match.startErrorCode) toast.error(startFailureMessage)
       await router.replace({ name: 'MatchWaiting', params: { matchId: match.id } })
     } catch (caught) {
       if (current !== attemptId) return
       state.value = 'error'
-      message.value = normalizeApiError(caught).message ?? 'No pudimos unirte a la partida.'
+      message.value = matchError(caught)
     }
   }
 

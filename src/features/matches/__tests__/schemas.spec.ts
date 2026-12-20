@@ -6,7 +6,6 @@ function baseValues(overrides: Partial<CreateMatchFormValues> = {}): CreateMatch
   return {
     gameId: 1,
     visibility: MatchVisibility.Public,
-    seat: 2,
     password: '',
     configurationValues: {},
     ...overrides,
@@ -29,10 +28,15 @@ describe('createMatchFormSchema', () => {
     ).toBe(true)
   })
 
-  it('exige elegir juego y asiento', () => {
-    const errors = fieldErrors(baseValues({ gameId: null, seat: null }))
+  it('exige elegir juego', () => {
+    const errors = fieldErrors(baseValues({ gameId: null }))
     expect(errors.gameId).toBe('Elegí un juego.')
-    expect(errors.seat).toBe('Elegí un asiento.')
+  })
+
+  it('no permite crear salas exclusivas para amigos', () => {
+    expect(
+      fieldErrors(baseValues({ visibility: MatchVisibility.FriendsOnly })).visibility,
+    ).toBeDefined()
   })
 
   it('exige contraseña para partidas privadas', () => {

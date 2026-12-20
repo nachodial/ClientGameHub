@@ -24,6 +24,7 @@ const connectFour: GameDto = {
   maxPlayers: 2,
   maxDuration: '00:15:00',
   version: 1,
+  engineVersion: 1,
   gameModule: 'connect-four',
   hostingMode: 0,
   externalEndpoint: null,

@@ -1,7 +1,6 @@
 <script setup lang="ts">
   import { computed, ref, watch } from 'vue'
   import { Eye, EyeOff, Sparkles } from '@lucide/vue'
-  import { normalizeApiError } from '@/shared/lib/apiError'
   import { gamesApi } from '@/features/games/api/gamesApi'
   import type { GameDto } from '@/features/games/types'
   import { ConfigurationDataType } from '@/features/games/types'
@@ -24,6 +23,7 @@
   import { Input } from '@/shared/ui/components/input'
   import { useZodForm, type ZodFormApi } from '@/shared/composables/useZodForm'
   import { matchesApi } from '../api/matchesApi'
+  import { matchError } from '../lib/errors'
   import { generatePassword } from '../lib/presentation'
   import { MatchVisibility, type MatchConfigurationRequest, type MatchDto } from '../types'
   import { createMatchFormSchema, type CreateMatchFormValues } from '../schemas'
@@ -50,7 +50,6 @@
     {
       gameId: props.game?.id ?? null,
       visibility: MatchVisibility.Public,
-      seat: null,
       password: '',
       configurationValues: {},
     },
@@ -62,16 +61,18 @@
 
   const requiredConfigurationIds = computed(() =>
     (selectedGame.value?.configurations ?? [])
-      .filter((configuration) => configuration.required)
+      .filter((configuration) => configuration.required && !configuration.defaultValue?.trim())
       .map((configuration) => configuration.id),
   )
 
   const isPrivate = computed(() => values.visibility === MatchVisibility.Private)
 
-  const seatOptions = computed(() =>
-    selectedGame.value
-      ? Array.from({ length: selectedGame.value.maxPlayers ?? 8 }, (_, index) => index + 1)
-      : [],
+  watch(
+    () => values.gameId,
+    () => {
+      values.configurationValues = {}
+    },
+    { flush: 'sync' },
   )
 
   async function loadGames() {
@@ -83,8 +84,8 @@
     gamesError.value = null
     try {
       games.value = await gamesApi.index()
-    } catch (caught) {
-      gamesError.value = normalizeApiError(caught).message ?? 'No se pudieron cargar los juegos.'
+    } catch {
+      gamesError.value = 'No pudimos cargar los juegos.'
     } finally {
       gamesLoading.value = false
     }
@@ -93,7 +94,6 @@
   function resetForm() {
     values.gameId = props.game?.id ?? null
     values.visibility = MatchVisibility.Public
-    values.seat = null
     values.password = ''
     showPassword.value = false
     formError.value = null
@@ -125,17 +125,20 @@
   }
 
   const submit = handleSubmit(async (data) => {
-    if (data.gameId === null || data.seat === null) return // descartado por el schema
+    if (data.gameId === null) return // descartado por el schema
     const visibility = data.visibility as MatchVisibility // validado contra el enum por la UI
-    const match = await matchesApi.createCustom({
-      gameId: data.gameId,
-      visibility,
-      password: visibility === MatchVisibility.Private ? data.password.trim() : null,
-      seat: data.seat,
-      configurations: buildConfigurations(),
-    })
-    emit('created', match)
-    emit('update:open', false)
+    try {
+      const match = await matchesApi.createCustom({
+        gameId: data.gameId,
+        visibility,
+        password: visibility === MatchVisibility.Private ? data.password : null,
+        configurations: buildConfigurations(),
+      })
+      emit('created', match)
+      emit('update:open', false)
+    } catch (error) {
+      formError.value = matchError(error)
+    }
   })
 
   watch(
@@ -164,7 +167,7 @@
       </DialogHeader>
 
       <form @submit.prevent="submit" class="mt-5 space-y-5">
-        <div class="grid gap-4 sm:grid-cols-2">
+        <div class="grid gap-4" :class="{ 'sm:grid-cols-2': !props.game }">
           <div v-if="!props.game">
             <div class="text-sm font-semibold">Juego</div>
             <Select v-model="values.gameId" :disabled="gamesLoading">
@@ -198,34 +201,8 @@
                 <SelectItem :value="MatchVisibility.Private">
                   <SelectItemText>Privada</SelectItemText>
                 </SelectItem>
-                <SelectItem :value="MatchVisibility.FriendsOnly">
-                  <SelectItemText>Solo amigos</SelectItemText>
-                </SelectItem>
               </SelectContent>
             </Select>
-          </div>
-
-          <div>
-            <div class="text-sm font-semibold">Tu asiento</div>
-            <Select v-model="values.seat" :disabled="!values.gameId || gamesLoading">
-              <SelectTrigger class="w-full">
-                <SelectValue
-                  :placeholder="selectedGame ? 'Elegí un asiento' : 'Elegí un juego primero'"
-                />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem v-for="option in seatOptions" :key="option" :value="option">
-                  <SelectItemText>Asiento {{ option }}</SelectItemText>
-                </SelectItem>
-              </SelectContent>
-            </Select>
-            <p v-if="errors.seat" class="mt-1 text-xs font-medium text-danger">{{ errors.seat }}</p>
-            <p
-              v-else-if="selectedGame?.maxPlayers === null"
-              class="mt-1 text-xs text-muted-foreground"
-            >
-              Este juego no define un máximo; por ahora se ofrecen hasta 8 asientos.
-            </p>
           </div>
         </div>
 
@@ -234,6 +211,7 @@
           <div class="mt-2 flex flex-wrap gap-2">
             <Input
               id="dialog-match-password"
+              maxlength="100"
               v-model="values.password"
               :type="showPassword ? 'text' : 'password'"
               autocomplete="new-password"
@@ -280,7 +258,12 @@
             >
               <label :for="`dialog-config-${configuration.id}`" class="text-sm font-medium">
                 {{ configuration.displayName }}
-                <span v-if="configuration.required" class="text-danger" aria-hidden="true">*</span>
+                <span
+                  v-if="configuration.required && !configuration.defaultValue?.trim()"
+                  class="text-danger"
+                  aria-hidden="true"
+                  >*</span
+                >
               </label>
               <p v-if="configuration.description" class="mt-0.5 text-xs text-muted-foreground">
                 {{ configuration.description }}
@@ -295,7 +278,11 @@
               >
                 <SelectTrigger :id="`dialog-config-${configuration.id}`" class="w-full">
                   <SelectValue
-                    :placeholder="configuration.required ? 'Elegí una opción' : 'Predeterminado'"
+                    :placeholder="
+                      configuration.required && !configuration.defaultValue?.trim()
+                        ? 'Elegí una opción'
+                        : 'Predeterminado'
+                    "
                   />
                 </SelectTrigger>
                 <SelectContent>

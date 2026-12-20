@@ -10,7 +10,7 @@ Accepted
 
 ## Context
 
-El cliente HTTP ya centraliza la URL, los tokens y las preocupaciones de sesión. Las partidas en tiempo real usan `MatchHub`, que no es un hub genérico: requiere `matchId` en la URL de conexión, autentica al participante y acepta comandos mediante `SendAction(actionType, payload)`. Envía actualizaciones con `StateUpdated`, rechazos con `ActionRejected` y, para algunos juegos, `MatchEnded`.
+El cliente HTTP ya centraliza la URL, los tokens y las preocupaciones de sesión. Las partidas en tiempo real usan `MatchHub`, que no es un hub genérico: requiere `matchId` en la URL de conexión, autentica al participante y acepta comandos mediante `SendAction(actionType, payload, expectedRevision)`. Envía actualizaciones con `StateUpdated`, rechazos con `ActionRejected` y el resultado de partidas finalizadas con `MatchEnded`.
 
 Permitir que cada vista cree su propio `HubConnection` repetiría ese contrato, dificultaría limpiar suscripciones y haría que otros hubs futuros hereden detalles de partidas.
 
@@ -23,21 +23,19 @@ Usar dos capas en `src/shared/lib/realtime/`:
 
 `createMatchHubClient(matchId)` aplica el hub configurado (`VITE_MATCH_HUB_URL`, o `/hubs/game` junto al origen de la API) y el token reactivo de la sesión. Los consumidores deben conservar el cierre de cada suscripción y llamar a `disconnect()` al abandonar una partida.
 
+Mientras la sala espera, `useMatchLobby` se une a su grupo en `/hubs/realtime` y vuelve a consultar el detalle HTTP después de cada suscripción. Al comenzar, `useMatchState` abre `/hubs/game?matchId=…`. Mantener solo la conexión general durante el juego no conserva la presencia del jugador.
+
+Cada conexión al juego recibe un estado completo con `status`, `revision`, `state`, `activeSeats` y `result`. Se descartan revisiones anteriores. Al reconectar se espera el estado completo, incluso si la revisión coincide. Para recuperarlo se puede invocar `requestSnapshot()`. Las partidas finalizadas o canceladas con tablero admiten consulta en modo lectura.
+
 ```ts
 import { createMatchHubClient } from '@/shared/lib/realtime'
 
-type ConnectFourState = {
-  board: number[][]
-}
-
-const hub = createMatchHubClient<ConnectFourState>(matchId)
-const stopState = hub.onStateUpdated((state) => updateBoard(state.board))
-const stopRejected = hub.onActionRejected((reason) => showError(reason))
-
+const hub = createMatchHubClient(matchId)
+const stopState = hub.onStateUpdated(snapshot => render(snapshot.state, snapshot.revision))
+const stopRejected = hub.onActionRejected(({ code, message }) => showError(code, message))
 await hub.connect()
-await hub.sendAction('PlacePiece', { column: 3 })
 
-// Al salir de la vista:
+// Al salir de la vista
 stopState()
 stopRejected()
 await hub.disconnect()

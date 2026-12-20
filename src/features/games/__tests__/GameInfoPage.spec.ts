@@ -42,6 +42,7 @@ const connectFour: GameDto = {
   maxPlayers: 2,
   maxDuration: '00:15:00',
   version: 1,
+  engineVersion: 1,
   gameModule: 'connect-four',
   hostingMode: 0,
   externalEndpoint: null,
@@ -116,7 +117,7 @@ describe('GameInfoPage', () => {
     expect(wrapper.get('h1').text()).toBe('4 en línea')
     expect(wrapper.text()).toContain('Conecta 4 fichas')
     expect(wrapper.text()).toContain('2 jugadores')
-    expect(wrapper.text()).toContain('15 min')
+    expect(wrapper.text()).not.toContain('15 min')
     expect(wrapper.text()).toContain('Tema del tablero')
     expect(mockedShow).toHaveBeenCalledWith(1)
   })

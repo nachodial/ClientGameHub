@@ -6,7 +6,6 @@ export interface CreateMatchFormValues {
   gameId: number | null
   /** Número crudo del enum (la UI lo valida contra MatchVisibility). */
   visibility: number
-  seat: number | null
   password: string
   configurationValues: Record<string, string>
 }
@@ -22,16 +21,22 @@ export function createMatchFormSchema(
     .object({
       gameId: z.number().int().positive().nullable(),
       visibility: z.number(),
-      seat: z.number().int().positive().nullable(),
-      password: z.string(),
+      password: z.string().max(100),
       configurationValues: z.record(z.string(), z.string()),
     })
     .superRefine((data, ctx) => {
       if (data.gameId === null) {
         ctx.addIssue({ code: 'custom', path: ['gameId'], message: 'Elegí un juego.' })
       }
-      if (data.seat === null) {
-        ctx.addIssue({ code: 'custom', path: ['seat'], message: 'Elegí un asiento.' })
+      if (
+        data.visibility !== MatchVisibility.Public &&
+        data.visibility !== MatchVisibility.Private
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['visibility'],
+          message: 'Elegí una sala pública o privada.',
+        })
       }
       if (data.visibility === MatchVisibility.Private && !data.password.trim()) {
         ctx.addIssue({

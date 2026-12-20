@@ -1,10 +1,20 @@
 <script setup lang="ts">
   import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
   import { isAxiosError } from 'axios'
-  import { ArrowLeft, Check, Copy, Gamepad2, LoaderCircle, RefreshCw, TriangleAlert } from '@lucide/vue'
+  import {
+    ArrowLeft,
+    Check,
+    Copy,
+    Gamepad2,
+    LoaderCircle,
+    RefreshCw,
+    TriangleAlert,
+  } from '@lucide/vue'
   import { RouterLink, useRoute, useRouter } from 'vue-router'
   import { appConfig } from '@/shared/config'
-  import { normalizeApiError } from '@/shared/lib/apiError'
+  import { toast } from 'vue-sonner'
+  import { matchError, startFailureMessage } from '../lib/errors'
+  import { useMatchState } from '../composables/useMatchState'
   import { Button } from '@/shared/ui/components/button'
   import { Input } from '@/shared/ui/components/input'
   import { useAuthStore } from '@/features/auth/stores/authStore'
@@ -23,7 +33,7 @@
     ownerParticipant,
     playerCount,
   } from '../lib/presentation'
-  import { MatchStatus, type MatchDto } from '../types'
+  import { MatchStatus, MatchEndReason, ParticipantType, type MatchDto } from '../types'
 
   const route = useRoute()
   const router = useRouter()
@@ -34,9 +44,11 @@
   const refreshing = ref(false)
   const notFound = ref(false)
   const error = ref<string | null>(null)
-  const leaving = ref(false)
+  const command = ref<'start' | 'cancel' | 'leave' | null>(null)
+  const cancelConfirming = ref(false)
+  const actionError = ref('')
+  const leaving = computed(() => command.value === 'leave')
   const leaveConfirming = ref(false)
-  const leaveError = ref<string | null>(null)
   const copied = ref(false)
   const copyError = ref<string | null>(null)
 
@@ -58,22 +70,20 @@
   const owner = computed(() => (match.value ? ownerParticipant(match.value) : null))
   const players = computed(() => (match.value ? playerCount(match.value) : 0))
   const capacity = computed(() =>
-    match.value && game.value ? capacityLabel(match.value, game.value.maxPlayers) : '',
+    match.value ? capacityLabel(match.value, match.value.maxPlayers) : '',
   )
   const inviteLink = computed(() =>
     match.value?.joinCode ? buildInviteLink(match.value.joinCode) : null,
   )
   const canShare = computed(
-    () => inMatch.value && match.value?.status === MatchStatus.Pending && inviteLink.value !== null,
+    () => isOwner.value && match.value?.status === MatchStatus.Pending && inviteLink.value !== null,
   )
   const backToGame = computed(() =>
     match.value
       ? { name: 'GameInfo', params: { gameId: match.value.gameId }, query: { tab: 'matches' } }
       : { name: 'Games' },
   )
-  const minimumReached = computed(
-    () => !!match.value && !!game.value && players.value >= game.value.minPlayers,
-  )
+  const minimumReached = computed(() => !!match.value && players.value >= match.value.minPlayers)
   const pending = computed(() => match.value?.status === MatchStatus.Pending)
   const started = computed(() => match.value?.status === MatchStatus.Started)
   const closed = computed(
@@ -81,36 +91,83 @@
       match.value?.status === MatchStatus.Finished || match.value?.status === MatchStatus.Canceled,
   )
 
+  const player = computed(() =>
+    match.value?.participants.find(
+      (p) => p.userId === currentUserId.value && p.type === ParticipantType.Player,
+    ),
+  )
+  const isOwner = computed(() => !!player.value && player.value.id === match.value?.ownerId)
+  const canCancel = computed(
+    () => !closed.value && (auth.hasRole('Admin') || (isOwner.value && pending.value)),
+  )
+  const boardId = computed(() => {
+    const room = match.value
+    if (!room || !player.value || room.revision === null) return null
+    if (room.status === MatchStatus.Started && player.value.abandonedAt) return null
+    return started.value ||
+      room.status === MatchStatus.Finished ||
+      (room.status === MatchStatus.Canceled && room.revision > 0)
+      ? room.id
+      : null
+  })
+  const winner = computed(() => {
+    const room = match.value
+    if (!room) return ''
+    if (room.endReason === MatchEndReason.Draw) return 'Empate'
+    const names = namesOf(room.winnerSeats)
+    const reason =
+      room.endReason === MatchEndReason.Abandoned
+        ? 'Abandono'
+        : room.endReason === MatchEndReason.Timeout
+          ? 'Tiempo agotado'
+          : ''
+    return [reason, names && (room.winnerSeats.length === 1 ? 'Ganó ' : 'Ganaron ') + names]
+      .filter(Boolean)
+      .join(' · ')
+  })
+
+  function namesOf(seats: number[]) {
+    return seats
+      .map(
+        (seat) =>
+          match.value?.participants.find((p) => p.seat === seat)?.nickname ?? `Asiento ${seat}`,
+      )
+      .join(', ')
+  }
+
   async function load({ silent = false } = {}) {
+    const current = ++requestId
     const id = matchId.value
     if (id === null) {
       loading.value = false
       notFound.value = true
       return
     }
-
-    const current = ++requestId
     if (silent) refreshing.value = true
     else loading.value = true
     error.value = null
     notFound.value = false
-
     try {
-      const matchResult = await matchesApi.show(id)
+      const detail = await matchesApi.show(id)
       if (current !== requestId) return
-      match.value = matchResult
-
-      const gameResult = await gamesApi.show(matchResult.gameId)
-      if (current !== requestId) return
-      game.value = gameResult
+      match.value = detail
+      // El catálogo puede ocultar un juego después de crear la sala.
+      if (!silent) {
+        void gamesApi
+          .show(detail.gameId)
+          .then((result) => {
+            if (match.value?.gameId === result.id) game.value = result
+          })
+          .catch(() => {})
+      }
     } catch (caught) {
       if (current !== requestId) return
       if (isAxiosError(caught) && caught.response?.status === 404) {
         match.value = null
         notFound.value = true
-      } else {
-        error.value = normalizeApiError(caught).message ?? 'No pudimos cargar la partida.'
-      }
+      } else if (silent && match.value) {
+        actionError.value = matchError(caught)
+      } else error.value = matchError(caught)
     } finally {
       if (current === requestId) {
         loading.value = false
@@ -139,32 +196,86 @@
     }
   }
 
-  async function leave() {
-    if (!match.value) return
-
-    leaving.value = true
-    leaveError.value = null
+  async function perform(action: 'start' | 'cancel' | 'leave') {
+    const id = match.value?.id
+    if (!id || command.value) return
+    const userId = currentUserId.value
+    command.value = action
+    actionError.value = ''
     try {
-      await matchesApi.leave(match.value.id)
-      await router.push(backToGame.value)
+      const updated = await matchesApi[action](id)
+      if (id !== matchId.value || userId !== currentUserId.value) return
+      if (updated.startErrorCode) toast.error(startFailureMessage)
+      if (action === 'leave' && updated.status === MatchStatus.Pending) {
+        await router.push(backToGame.value)
+      } else {
+        await load({ silent: true })
+      }
     } catch (caught) {
-      leaveError.value = normalizeApiError(caught).message ?? 'No pudimos salir de la partida.'
+      if (id !== matchId.value || userId !== currentUserId.value) return
+      actionError.value = matchError(caught)
+      await load({ silent: true })
     } finally {
-      leaving.value = false
+      command.value = null
+      cancelConfirming.value = false
+      leaveConfirming.value = false
     }
   }
 
-  useMatchLobby(
+  function notice(event: string, data: { userId?: number }) {
+    if (event === 'MatchStartFailed') {
+      toast.error(startFailureMessage)
+      return
+    }
+    const name = match.value?.participants.find((p) => p.userId === data.userId)?.nickname
+    if (name)
+      toast.info(
+        name + (event === 'PlayerDisconnected' ? ' se desconectó.' : ' volvió a conectarse.'),
+      )
+  }
+  function refresh() {
+    void load({ silent: true })
+  }
+  const lobby = useMatchLobby(
     () => matchId.value,
-    () => inMatch.value && pending.value,
-    () => void load({ silent: true }),
+    () => !!player.value && pending.value,
+    refresh,
+    notice,
   )
+  const session = useMatchState(
+    () => boardId.value,
+    () => currentUserId.value,
+    refresh,
+    notice,
+  )
+  const { snapshot, synced, status, problem } = session
 
-  onMounted(load)
-  onBeforeUnmount(() => window.clearTimeout(copiedTimer))
+  function reload() {
+    actionError.value = ''
+    refresh()
+    if (boardId.value) session.recover()
+    if (lobby.disconnected.value) lobby.retry()
+  }
+
+  onMounted(() => window.addEventListener('focus', reload))
+  onBeforeUnmount(() => {
+    requestId++
+    window.clearTimeout(copiedTimer)
+    window.removeEventListener('focus', reload)
+  })
   watch(
-    () => route.params.matchId,
-    () => void load(),
+    [matchId, currentUserId],
+    () => {
+      match.value = null
+      game.value = null
+      copied.value = false
+      copyError.value = null
+      actionError.value = ''
+      leaveConfirming.value = false
+      cancelConfirming.value = false
+      void load()
+    },
+    { immediate: true },
   )
   watch(
     [match, game],
@@ -195,7 +306,9 @@
       </RouterLink>
       <span v-else aria-hidden="true">Juego</span>
       <span aria-hidden="true">/</span>
-      <span class="text-foreground" aria-current="page">Sala de espera</span>
+      <span class="text-foreground" aria-current="page">{{
+        pending ? 'Sala de espera' : 'Partida'
+      }}</span>
     </nav>
 
     <div v-if="loading" class="space-y-4" aria-busy="true">
@@ -261,7 +374,7 @@
               <span class="text-muted-foreground">Partida #{{ match.id }}</span>
             </div>
             <h1 class="mt-3 text-3xl font-bold tracking-[-0.035em]">
-              {{ game?.displayName ?? 'Sala de espera' }}
+              {{ game?.displayName ?? 'Partida' }}
             </h1>
             <p class="mt-2 text-sm text-muted-foreground">
               {{ capacity }}
@@ -272,12 +385,7 @@
             </p>
           </div>
           <div class="flex flex-wrap gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              :disabled="refreshing"
-              @click="load({ silent: true })"
-            >
+            <Button variant="outline" size="sm" :disabled="refreshing" @click="reload">
               <RefreshCw :size="16" :class="refreshing ? 'motion-safe:animate-spin' : ''" />
               Recargar
             </Button>
@@ -289,6 +397,31 @@
           </div>
         </div>
       </header>
+
+      <p v-if="actionError" role="alert" class="text-sm text-danger">{{ actionError }}</p>
+      <p v-if="pending && lobby.disconnected.value" role="alert" class="text-sm text-danger">
+        Perdiste la conexión con la sala. Pulsá «Recargar» para volver.
+      </p>
+      <section
+        v-if="boardId"
+        class="rounded-xl border border-border bg-card p-5"
+        aria-live="polite"
+      >
+        <h2 class="font-bold">{{ started ? 'Partida en curso' : 'Estado final' }}</h2>
+        <p v-if="problem" class="text-danger">{{ problem }}</p>
+        <p v-else-if="!synced">
+          {{ status === 'reconnecting' ? 'Reconectando…' : 'Cargando la partida…' }}
+        </p>
+        <p v-else-if="snapshot?.activeSeats.length" class="mt-1 text-sm">
+          Turno de {{ namesOf(snapshot.activeSeats) }}
+        </p>
+        <p v-if="started" class="mt-2 text-sm text-muted-foreground">
+          Todavía no podés jugar desde acá. Mantené la partida abierta para conservar tu lugar.
+        </p>
+        <Button v-if="problem" class="mt-3" variant="outline" size="sm" @click="reload"
+          >Reintentar conexión</Button
+        >
+      </section>
 
       <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem] lg:items-start">
         <section
@@ -304,10 +437,7 @@
                 {{ players }} {{ players === 1 ? 'jugador' : 'jugadores' }} en la sala.
               </p>
             </div>
-            <span
-              v-if="game"
-              class="rounded-md bg-muted px-2 py-1 text-xs font-semibold text-muted-foreground"
-            >
+            <span class="rounded-md bg-muted px-2 py-1 text-xs font-semibold text-muted-foreground">
               {{ capacity }}
             </span>
           </div>
@@ -325,7 +455,7 @@
             </Button>
           </div>
 
-          <div v-if="game && pending" class="mt-5 rounded-lg border border-border p-4">
+          <div v-if="pending" class="mt-5 rounded-lg border border-border p-4">
             <div class="flex items-center justify-between gap-3 text-sm">
               <p class="flex items-center gap-2 font-semibold">
                 Progreso para iniciar
@@ -341,20 +471,20 @@
                 <span v-else class="sr-only" role="status">Esperando más jugadores…</span>
               </p>
               <p class="text-muted-foreground">
-                {{ Math.min(players, game.minPlayers) }}/{{ game.minPlayers }} mínimo
+                {{ Math.min(players, match.minPlayers) }}/{{ match.minPlayers }} mínimo
               </p>
             </div>
             <progress
               class="mt-2 h-2 w-full overflow-hidden rounded-full accent-primary"
-              :value="Math.min(players, game.minPlayers)"
-              :max="game.minPlayers"
-              :aria-label="`${players} de ${game.minPlayers} jugadores mínimos`"
+              :value="Math.min(players, match.minPlayers)"
+              :max="match.minPlayers"
+              :aria-label="`${players} de ${match.minPlayers} jugadores mínimos`"
             />
             <p class="mt-2 text-xs text-muted-foreground">
               {{
                 minimumReached
                   ? 'El mínimo de jugadores está completo.'
-                  : `Faltan ${game.minPlayers - players} jugadores para el mínimo.`
+                  : `Faltan ${match.minPlayers - players} jugadores para el mínimo.`
               }}
             </p>
           </div>
@@ -365,6 +495,40 @@
         </section>
 
         <aside class="space-y-4">
+          <Button
+            v-if="pending && isOwner"
+            class="w-full"
+            :disabled="!minimumReached || !!command"
+            @click="perform('start')"
+          >
+            {{ command === 'start' ? 'Iniciando…' : 'Iniciar partida' }}
+          </Button>
+          <section v-if="canCancel" class="rounded-xl border border-border bg-card p-5">
+            <Button
+              v-if="!cancelConfirming"
+              variant="outline"
+              :disabled="!!command"
+              @click="cancelConfirming = true"
+              >Cancelar partida</Button
+            >
+            <template v-else>
+              <p class="mb-3 text-sm">La partida se cerrará para todos sin ganador.</p>
+              <Button
+                variant="destructive"
+                size="sm"
+                :disabled="!!command"
+                @click="perform('cancel')"
+                >Confirmar cancelación</Button
+              >
+              <Button
+                variant="ghost"
+                size="sm"
+                :disabled="!!command"
+                @click="cancelConfirming = false"
+                >Volver</Button
+              >
+            </template>
+          </section>
           <section
             v-if="canShare && inviteLink"
             class="rounded-xl border border-border bg-card p-5"
@@ -406,60 +570,62 @@
                 <dt class="text-muted-foreground">Jugadores</dt>
                 <dd class="font-semibold">{{ capacity }}</dd>
               </div>
+              <div
+                v-for="setting in match.configurations"
+                :key="setting.id"
+                class="flex justify-between gap-4 py-2"
+              >
+                <dt class="text-muted-foreground">{{ setting.displayName }}</dt>
+                <dd class="break-all font-semibold">
+                  {{ setting.optionDisplayName ?? setting.value }}
+                </dd>
+              </div>
             </dl>
           </section>
 
           <section
-            v-if="inMatch && pending"
+            v-if="player && !player.abandonedAt && (pending || started)"
             class="rounded-xl border border-border bg-card p-5"
             aria-labelledby="leave-heading"
           >
             <h2 id="leave-heading" class="font-bold tracking-[-0.02em]">Salir</h2>
             <p class="mt-1 text-sm text-muted-foreground">
-              Podés abandonar la sala antes de que empiece la partida.
+              {{
+                pending
+                  ? 'Si salís, dejás tu lugar libre.'
+                  : 'Si abandonás, podrías perder la partida.'
+              }}
             </p>
             <div v-if="leaveConfirming" class="mt-3 flex flex-wrap gap-2">
-              <Button variant="destructive" size="sm" :disabled="leaving" @click="leave">
-                {{ leaving ? 'Saliendo…' : 'Confirmar salida' }}
+              <Button
+                variant="destructive"
+                size="sm"
+                :disabled="!!command"
+                @click="perform('leave')"
+              >
+                {{ leaving ? 'Saliendo…' : pending ? 'Confirmar salida' : 'Confirmar abandono' }}
               </Button>
               <Button
                 variant="ghost"
                 size="sm"
-                :disabled="leaving"
+                :disabled="!!command"
                 @click="leaveConfirming = false"
               >
                 Cancelar
               </Button>
             </div>
             <Button v-else class="mt-3" variant="outline" size="sm" @click="leaveConfirming = true">
-              Salir de la partida
+              {{ pending ? 'Salir de la sala' : 'Abandonar la partida' }}
             </Button>
-            <p v-if="leaveError" role="alert" class="mt-2 text-sm font-medium text-danger">
-              {{ leaveError }}
-            </p>
           </section>
         </aside>
       </div>
 
+      <p v-if="started && player?.abandonedAt" role="status">
+        Abandonaste la partida. Podrás consultar el resultado cuando termine.
+      </p>
       <section
-        v-if="started"
-        class="rounded-xl border border-primary/30 bg-primary/5 p-5"
-        aria-labelledby="started-heading"
-      >
-        <div class="flex gap-3">
-          <Gamepad2 :size="20" class="mt-0.5 shrink-0 text-primary" aria-hidden="true" />
-          <div>
-            <h2 id="started-heading" class="font-semibold">La partida ya comenzó</h2>
-            <p class="mt-1 text-sm text-muted-foreground">
-              La conexión con el juego se completó. La vista de gameplay se va a incorporar en una
-              próxima etapa.
-            </p>
-          </div>
-        </div>
-      </section>
-
-      <section
-        v-else-if="closed"
+        v-if="closed"
         class="rounded-xl border border-border bg-surface p-5"
         aria-labelledby="closed-heading"
       >
@@ -467,7 +633,7 @@
           {{ match.status === MatchStatus.Canceled ? 'Partida cancelada' : 'Partida finalizada' }}
         </h2>
         <p class="mt-1 text-sm text-muted-foreground">
-          Podés volver al juego para buscar otra partida.
+          {{ winner || 'Podés volver al juego para buscar otra partida.' }}
         </p>
       </section>
     </template>

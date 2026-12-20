@@ -12,15 +12,21 @@ export interface MatchHubClientOptions {
   accessTokenFactory: AccessTokenFactory
 }
 
-export interface MatchEndedEvent {
-  winner: JsonValue
-  [key: string]: JsonValue
+export type MatchEndedEvent = { reason: number; winnerSeats: number[] }
+export type ActionRejection = { code: string; message: string }
+export type PlayerPresenceEvent = { matchId: number; userId: number }
+export type StateUpdated<TState> = {
+  status: number
+  revision: number
+  state: TState
+  activeSeats: number[]
+  result: MatchEndedEvent | null
 }
 
 /**
  * Contrato cliente del `MatchHub` de la API.
  * El hub requiere el identificador de partida al conectar y recibe las acciones
- * mediante `SendAction(actionType, payload)`.
+ * mediante `SendAction(actionType, payload, expectedRevision)`.
  */
 export class MatchHubClient<TState extends JsonValue = JsonValue> {
   private readonly connection: SignalRConnection
@@ -51,16 +57,27 @@ export class MatchHubClient<TState extends JsonValue = JsonValue> {
     return this.connection.disconnect()
   }
 
-  sendAction(actionType: string, payload: JsonValue): Promise<null> {
-    return this.connection.invoke('SendAction', actionType, payload)
+  sendAction(actionType: string, payload: JsonValue, expectedRevision: number): Promise<null> {
+    return this.connection.invoke('SendAction', actionType, payload, expectedRevision)
   }
 
-  onStateUpdated(handler: (state: TState) => void): () => void {
-    return this.connection.on<[TState]>('StateUpdated', handler)
+  requestSnapshot(): Promise<null> {
+    return this.connection.invoke('RequestSnapshot')
   }
 
-  onActionRejected(handler: (reason: string) => void): () => void {
-    return this.connection.on<[string]>('ActionRejected', handler)
+  onPresence(
+    event: 'PlayerDisconnected' | 'PlayerReconnected',
+    handler: (player: PlayerPresenceEvent) => void,
+  ) {
+    return this.connection.on<[PlayerPresenceEvent]>(event, handler)
+  }
+
+  onStateUpdated(handler: (state: StateUpdated<TState>) => void): () => void {
+    return this.connection.on<[StateUpdated<TState>]>('StateUpdated', handler)
+  }
+
+  onActionRejected(handler: (reason: ActionRejection) => void): () => void {
+    return this.connection.on<[ActionRejection]>('ActionRejected', handler)
   }
 
   onMatchEnded(handler: (event: MatchEndedEvent) => void): () => void {

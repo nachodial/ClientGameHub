@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import {
-  availableSeats,
   buildInviteLink,
   capacityLabel,
   extractJoinCode,
@@ -9,7 +8,6 @@ import {
   isParticipant,
   matchStatusLabel,
   matchVisibilityLabel,
-  nextAvailableSeat,
   ownerParticipant,
   playerCount,
 } from '../lib/presentation'
@@ -20,6 +18,16 @@ function makeMatch(overrides: Partial<MatchDto> = {}): MatchDto {
     id: 1,
     gameId: 1,
     ownerId: 10,
+    gameModule: 'c4',
+    gameVersion: 1,
+    engineVersion: 1,
+    minPlayers: 2,
+    maxPlayers: 4,
+    maxDuration: null,
+    creatorUserId: 5,
+    revision: 0,
+    endReason: null,
+    winnerSeats: [],
     isCustomMatch: true,
     status: MatchStatus.Pending,
     visibility: MatchVisibility.Public,
@@ -32,6 +40,7 @@ function makeMatch(overrides: Partial<MatchDto> = {}): MatchDto {
         userId: 5,
         nickname: 'Ana',
         avatar: null,
+        abandonedAt: null,
         seat: 1,
         type: ParticipantType.Player,
       },
@@ -40,6 +49,7 @@ function makeMatch(overrides: Partial<MatchDto> = {}): MatchDto {
         userId: 6,
         nickname: 'Beto',
         avatar: null,
+        abandonedAt: null,
         seat: 2,
         type: ParticipantType.Player,
       },
@@ -67,12 +77,6 @@ describe('match presentation helpers', () => {
     expect(isParticipant(match, null)).toBe(false)
     expect(ownerParticipant(match)?.nickname).toBe('Ana')
     expect(ownerParticipant(makeMatch({ ownerId: null }))).toBeNull()
-  })
-
-  it('offers the next free seat and excludes occupied ones', () => {
-    expect(availableSeats(makeMatch(), 4)).toEqual([3, 4])
-    expect(nextAvailableSeat(makeMatch(), 4)).toBe(3)
-    expect(availableSeats(makeMatch(), 2)).toEqual([])
   })
 
   it('blocks joins for participants, full or non-pending matches', () => {

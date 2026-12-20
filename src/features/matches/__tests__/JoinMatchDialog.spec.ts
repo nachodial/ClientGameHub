@@ -6,7 +6,6 @@ import type { AxiosResponse, InternalAxiosRequestConfig } from 'axios'
 import { AxiosError } from 'axios'
 import JoinMatchDialog from '../components/JoinMatchDialog.vue'
 import { matchesApi } from '../api/matchesApi'
-import type { GameDto } from '@/features/games/types'
 import type { MatchDto } from '../types'
 import { MatchStatus, MatchVisibility, ParticipantType } from '../types'
 
@@ -27,29 +26,20 @@ import { toast } from 'vue-sonner'
 const mockedJoin = vi.mocked(matchesApi.join)
 const mockedToast = vi.mocked(toast, true)
 
-const game: GameDto = {
-  id: 1,
-  name: 'connect-four',
-  displayName: '4 en línea',
-  slug: 'connect-four',
-  description: 'd',
-  instructions: 'i',
-  minPlayers: 2,
-  maxPlayers: 4,
-  maxDuration: null,
-  version: 1,
-  gameModule: 'c4',
-  hostingMode: 0,
-  externalEndpoint: null,
-  hidden: false,
-  createdAt: '2026-01-01',
-  configurations: [],
-}
-
 const match: MatchDto = {
   id: 9,
   gameId: 1,
   ownerId: 10,
+  gameModule: 'c4',
+  gameVersion: 1,
+  engineVersion: 1,
+  minPlayers: 2,
+  maxPlayers: 4,
+  maxDuration: null,
+  creatorUserId: 5,
+  revision: 0,
+  endReason: null,
+  winnerSeats: [],
   isCustomMatch: true,
   status: MatchStatus.Pending,
   visibility: MatchVisibility.Private,
@@ -57,8 +47,24 @@ const match: MatchDto = {
   createdAt: '2026-10-20T18:30:00Z',
   endedAt: null,
   participants: [
-    { id: 10, userId: 5, nickname: 'Ana', avatar: null, seat: 1, type: ParticipantType.Player },
-    { id: 11, userId: 6, nickname: 'Beto', avatar: null, seat: 2, type: ParticipantType.Player },
+    {
+      id: 10,
+      userId: 5,
+      nickname: 'Ana',
+      avatar: null,
+      abandonedAt: null,
+      seat: 1,
+      type: ParticipantType.Player,
+    },
+    {
+      id: 11,
+      userId: 6,
+      nickname: 'Beto',
+      avatar: null,
+      abandonedAt: null,
+      seat: 2,
+      type: ParticipantType.Player,
+    },
   ],
   configurations: [],
 }
@@ -73,7 +79,7 @@ function mountDialog() {
   })
 
   const wrapper = mount(JoinMatchDialog, {
-    props: { open: true, match, game },
+    props: { open: true, match },
     global: { plugins: [createPinia(), router] },
     attachTo: document.body,
   })
@@ -89,7 +95,7 @@ describe('JoinMatchDialog', () => {
     mockedToast.info.mockClear()
   })
 
-  it('se une a una partida privada con contraseña y asiento', async () => {
+  it('se une a una partida privada con contraseña y asignación automática', async () => {
     mockedJoin.mockResolvedValue({ ...match, joinCode: 'x' } as MatchDto)
 
     const _wrapper = mountDialog()
@@ -104,15 +110,14 @@ describe('JoinMatchDialog', () => {
     passwordInput.dispatchEvent(new Event('input', { bubbles: true }))
     await flushPromises()
 
-    // El asiento queda preseleccionado al primero disponible (asiento 3).
     const form = dialogContent!.querySelector('form')
     expect(form).not.toBeNull()
     form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
     await flushPromises()
 
+    expect(dialogContent!.querySelector('#join-seat')).toBeNull()
     expect(mockedJoin).toHaveBeenCalledWith(9, {
       type: ParticipantType.Player,
-      seat: 3,
       password: 'secreto',
     })
     expect(toast.success).toHaveBeenCalledWith('Te uniste a la partida.')
@@ -120,13 +125,10 @@ describe('JoinMatchDialog', () => {
 
   it('muestra el error con un toast cuando no se puede unir', async () => {
     mockedJoin.mockRejectedValue(
-      new AxiosError(
-        'Request failed',
-        'ERR_BAD_REQUEST',
-        {} as InternalAxiosRequestConfig,
-        null,
-        { status: 409, data: 'La partida está completa.' } as AxiosResponse,
-      ),
+      new AxiosError('Request failed', 'ERR_BAD_REQUEST', {} as InternalAxiosRequestConfig, null, {
+        status: 409,
+        data: 'Internal exception in MatchService',
+      } as AxiosResponse),
     )
 
     const { wrapper } = mountDialog()
@@ -143,10 +145,10 @@ describe('JoinMatchDialog', () => {
     await flushPromises()
 
     expect(mockedJoin).toHaveBeenCalledTimes(1)
-    expect(toast.error).toHaveBeenCalledWith('La partida está completa.')
+    expect(toast.error).toHaveBeenCalledWith('Algo salió mal. Volvé a intentarlo.')
     // el diálogo queda abierto para que la persona pueda reintentar
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    expect((wrapper.vm as any).joinError).toBe('La partida está completa.')
+    expect((wrapper.vm as any).joinError).toBe('Algo salió mal. Volvé a intentarlo.')
   })
 
   it('exige contraseña en partidas privadas', async () => {
@@ -165,15 +167,12 @@ describe('JoinMatchDialog', () => {
     expect((wrapper.vm as any).joinError).toBe('Ingresá la contraseña para entrar.')
   })
 
-  it('si ya participa (409) cierra el diálogo, avisa y lleva a la sala', async () => {
+  it('reconoce la contraseña incorrecta sin navegar', async () => {
     mockedJoin.mockRejectedValue(
-      new AxiosError(
-        'Request failed',
-        'ERR_BAD_REQUEST',
-        {} as InternalAxiosRequestConfig,
-        null,
-        { status: 409, data: 'El usuario ya participa en la partida.' } as AxiosResponse,
-      ),
+      new AxiosError('Request failed', 'ERR_BAD_REQUEST', {} as InternalAxiosRequestConfig, null, {
+        status: 403,
+        data: { code: 'InvalidPassword' },
+      } as AxiosResponse),
     )
 
     const { router } = mountDialog()
@@ -190,8 +189,7 @@ describe('JoinMatchDialog', () => {
     await flushPromises()
 
     expect(mockedJoin).toHaveBeenCalledTimes(1)
-    expect(mockedToast.info).toHaveBeenCalledWith('Ya participás en esta partida.')
-    expect(router.currentRoute.value.name).toBe('MatchWaiting')
-    expect(router.currentRoute.value.params.matchId).toBe('9')
+    expect(mockedToast.error).toHaveBeenCalledWith('Contraseña incorrecta.')
+    expect(router.currentRoute.value.name).not.toBe('MatchWaiting')
   })
 })

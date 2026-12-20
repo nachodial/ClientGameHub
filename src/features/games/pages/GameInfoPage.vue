@@ -8,12 +8,7 @@
   import { Button } from '@/shared/ui/components/button'
   import MatchesList from '@/features/matches/components/MatchesList.vue'
   import { gamesApi } from '../api/gamesApi'
-  import {
-    formatDuration,
-    formatPlayers,
-    getGameVisual,
-    hostingModeLabel,
-  } from '../lib/presentation'
+  import { formatPlayers, getGameVisual, hostingModeLabel } from '../lib/presentation'
   import { getExtraSections } from '../lib/sections'
   import type { GameDto } from '../types'
 
@@ -35,7 +30,6 @@
   const players = computed(() =>
     game.value ? formatPlayers(game.value.minPlayers, game.value.maxPlayers) : '',
   )
-  const duration = computed(() => formatDuration(game.value?.maxDuration ?? null))
   const paragraphs = computed(() => {
     const text = game.value?.instructions.trim()
     return text
@@ -195,7 +189,7 @@
               {{ game.description }}
             </p>
             <p class="mt-4 text-sm font-semibold">
-              {{ players }}<template v-if="duration"> · {{ duration }} máximo</template>
+              {{ players }}
             </p>
 
             <div class="mt-6 flex flex-wrap gap-2">
@@ -299,10 +293,6 @@
             <div class="flex items-baseline justify-between gap-4 py-2.5">
               <dt class="text-muted-foreground">Jugadores</dt>
               <dd class="font-semibold">{{ players }}</dd>
-            </div>
-            <div class="flex items-baseline justify-between gap-4 py-2.5">
-              <dt class="text-muted-foreground">Duración</dt>
-              <dd class="font-semibold">{{ duration ?? 'Sin límite' }}</dd>
             </div>
             <div class="flex items-baseline justify-between gap-4 py-2.5">
               <dt class="text-muted-foreground">Modalidad</dt>

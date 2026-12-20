@@ -42,6 +42,7 @@ function makeGame(id: number, overrides: Partial<GameDto> = {}): GameDto {
     instructions: '',
     maxDuration: null,
     version: 1,
+    engineVersion: 1,
     minPlayers: 2,
     maxPlayers: 4,
     gameModule: 'c4',
@@ -58,6 +59,16 @@ const pendingMatch: MatchDto = {
   id: 7,
   gameId: 1,
   ownerId: 10,
+  gameModule: 'c4',
+  gameVersion: 1,
+  engineVersion: 1,
+  minPlayers: 2,
+  maxPlayers: 4,
+  maxDuration: null,
+  creatorUserId: 5,
+  revision: 0,
+  endReason: null,
+  winnerSeats: [],
   isCustomMatch: true,
   status: MatchStatus.Pending,
   visibility: MatchVisibility.Public,
@@ -65,7 +76,15 @@ const pendingMatch: MatchDto = {
   createdAt: '2026-10-20T18:30:00Z',
   endedAt: null,
   participants: [
-    { id: 10, userId: 5, nickname: 'Ana', avatar: null, seat: 1, type: ParticipantType.Player },
+    {
+      id: 10,
+      userId: 5,
+      nickname: 'Ana',
+      avatar: null,
+      abandonedAt: null,
+      seat: 1,
+      type: ParticipantType.Player,
+    },
   ],
   configurations: [],
 }
@@ -178,6 +197,7 @@ describe('MatchesPage', () => {
             userId: 42 + index,
             nickname: `Jugador${index}`,
             avatar: null,
+            abandonedAt: null,
             seat: index + 1,
             type: ParticipantType.Player,
           })),
@@ -213,6 +233,7 @@ describe('MatchesPage', () => {
         maxPlayers: 4,
         maxDuration: null,
         version: 1,
+        engineVersion: 1,
         gameModule: 'otro',
         hostingMode: 0,
         externalEndpoint: null,
@@ -231,6 +252,7 @@ describe('MatchesPage', () => {
         maxPlayers: 4,
         maxDuration: null,
         version: 1,
+        engineVersion: 1,
         gameModule: 'c4',
         hostingMode: 0,
         externalEndpoint: null,
@@ -330,7 +352,15 @@ describe('MatchesPage', () => {
       ...pendingMatch,
       participants: [
         ...pendingMatch.participants,
-        { id: 11, userId: 6, nickname: 'Beto', avatar: null, seat: 2, type: ParticipantType.Player },
+        {
+          id: 11,
+          userId: 6,
+          nickname: 'Beto',
+          avatar: null,
+          abandonedAt: null,
+          seat: 2,
+          type: ParticipantType.Player,
+        },
       ],
     })
     const { wrapper, router } = await mountPage()
@@ -351,7 +381,7 @@ describe('MatchesPage', () => {
 
     expect(mockedJoin).toHaveBeenCalledWith(
       7,
-      expect.objectContaining({ type: ParticipantType.Player, seat: 2, password: null }),
+      expect.objectContaining({ type: ParticipantType.Player, password: null }),
     )
     expect(router.currentRoute.value.name).toBe('MatchWaiting')
     expect(router.currentRoute.value.params.matchId).toBe('7')
@@ -369,9 +399,8 @@ describe('MatchesPage', () => {
 
     // Los selects de reka-ui no son fiables en jsdom; se asignan los valores al modelo directo.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const vm = (wrapper.findComponent(CreateMatchDialog).vm as any)
+    const vm = wrapper.findComponent(CreateMatchDialog).vm as any
     vm.values.gameId = 1
-    vm.values.seat = 1
     await flushPromises()
 
     const dialogContent = document.querySelector<HTMLElement>('[data-slot="dialog-content"]')
@@ -383,7 +412,6 @@ describe('MatchesPage', () => {
       gameId: 1,
       visibility: MatchVisibility.Public,
       password: null,
-      seat: 1,
       configurations: [],
     })
     expect(router.currentRoute.value.name).toBe('MatchWaiting')

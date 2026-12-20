@@ -18,7 +18,7 @@ export function useRealtimeConnection() {
 
   async function syncConnection(userId: string | null) {
     // La identidad pudo cambiar mientras esperábamos otra transición.
-    if (userId !== auth.claims?.sub) return
+    if (userId !== (auth.claims?.sub ?? null)) return
 
     if (userId === connectedUserId && realtimeClient.value) return
 

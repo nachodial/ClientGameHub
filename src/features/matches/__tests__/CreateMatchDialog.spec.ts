@@ -29,6 +29,7 @@ const game: GameDto = {
   maxPlayers: 4,
   maxDuration: null,
   version: 1,
+  engineVersion: 1,
   gameModule: 'c4',
   hostingMode: 0,
   externalEndpoint: null,
@@ -81,6 +82,16 @@ describe('CreateMatchDialog', () => {
       id: 7,
       gameId: 1,
       ownerId: 10,
+      gameModule: 'c4',
+      gameVersion: 1,
+      engineVersion: 1,
+      minPlayers: 2,
+      maxPlayers: 4,
+      maxDuration: null,
+      creatorUserId: 5,
+      revision: 0,
+      endReason: null,
+      winnerSeats: [],
       isCustomMatch: true,
       status: MatchStatus.Pending,
       visibility: MatchVisibility.Public,
@@ -98,7 +109,6 @@ describe('CreateMatchDialog', () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const vm = wrapper.vm as any
     vm.values.gameId = 1
-    vm.values.seat = 1
     await flushPromises()
 
     const dialogContent = document.querySelector<HTMLElement>('[data-slot="dialog-content"]')
@@ -109,16 +119,16 @@ describe('CreateMatchDialog', () => {
     form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
     await flushPromises()
 
+    expect(dialogContent!.querySelector('#create-seat')).toBeNull()
     expect(mockedCreateCustom).toHaveBeenCalledWith({
       gameId: 1,
       visibility: MatchVisibility.Public,
       password: null,
-      seat: 1,
       configurations: [],
     })
   })
 
-  it('muestra un error de validación si no se elige juego ni asiento', async () => {
+  it('muestra un error de validación si no se elige juego', async () => {
     mockedGamesIndex.mockResolvedValue([game])
     const wrapper = mountDialog()
     await flushPromises()
@@ -178,7 +188,6 @@ describe('CreateMatchDialog', () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const vm = wrapper.vm as any
     vm.values.gameId = 1
-    vm.values.seat = 1
     await flushPromises()
 
     const dialogContent = document.querySelector<HTMLElement>('[data-slot="dialog-content"]')

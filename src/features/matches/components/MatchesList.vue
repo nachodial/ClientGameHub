@@ -20,6 +20,7 @@
   import CreateMatchDialog from '../components/CreateMatchDialog.vue'
   import JoinMatchDialog from '../components/JoinMatchDialog.vue'
   import { MatchStatus, MatchVisibility, type MatchDto, type MatchListQuery } from '../types'
+  import { startFailureMessage } from '../lib/errors'
   import { isParticipant, matchStatusLabel, matchVisibilityLabel } from '../lib/presentation'
   import { toast } from 'vue-sonner'
   import type { PagedResult } from '@/shared/types/pagination'
@@ -84,7 +85,6 @@
   const filtersOpen = ref(false)
 
   const joinMatch = ref<MatchDto | null>(null)
-  const joinGame = ref<GameDto | null>(null)
 
   let requestId = 0
   let searchTimer: ReturnType<typeof setTimeout> | null = null
@@ -120,10 +120,6 @@
     { value: null, label: 'Todas las visibilidades' },
     { value: MatchVisibility.Public, label: matchVisibilityLabel(MatchVisibility.Public) },
     { value: MatchVisibility.Private, label: matchVisibilityLabel(MatchVisibility.Private) },
-    {
-      value: MatchVisibility.FriendsOnly,
-      label: matchVisibilityLabel(MatchVisibility.FriendsOnly),
-    },
   ] as const
 
   function params(): MatchListQuery {
@@ -152,11 +148,9 @@
       const result = await matchesApi.index(params())
       if (current !== requestId) return
       matches.value = result
-    } catch (caught) {
+    } catch {
       if (current !== requestId) return
-      const errorMessage =
-        caught instanceof Error ? caught.message : 'No se pudieron cargar las partidas.'
-      listError.value = errorMessage
+      listError.value = 'No pudimos cargar las partidas.'
     } finally {
       if (current === requestId) {
         loading.value = false
@@ -191,11 +185,11 @@
       return
     }
     joinMatch.value = match
-    joinGame.value = props.game ?? gamesStore.games.find((g) => g.id === match.gameId) ?? null
     localJoinOpen.value = true
   }
 
   function onCreated(match: MatchDto) {
+    if (match.startErrorCode) toast.error(startFailureMessage)
     localCreateOpen.value = false
     emit('created', match)
     void router.push({ name: 'MatchWaiting', params: { matchId: match.id } })
@@ -203,6 +197,7 @@
 
   /** Unión correcta: cierra el diálogo y lleva a la sala de espera. */
   function onJoined(match: MatchDto) {
+    if (match.startErrorCode) toast.error(startFailureMessage)
     localJoinOpen.value = false
     void router.push({ name: 'MatchWaiting', params: { matchId: match.id } })
   }
@@ -472,11 +467,6 @@
     </section>
 
     <CreateMatchDialog v-model:open="localCreateOpen" :game="props.game" @created="onCreated" />
-    <JoinMatchDialog
-      v-model:open="localJoinOpen"
-      :match="joinMatch"
-      :game="joinGame"
-      @joined="onJoined"
-    />
+    <JoinMatchDialog v-model:open="localJoinOpen" :match="joinMatch" @joined="onJoined" />
   </div>
 </template>

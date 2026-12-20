@@ -30,14 +30,11 @@ export const appConfig = {
     timeoutMs: num(env.VITE_API_TIMEOUT_MS, 15000),
   },
   realtime: {
-    matchHubUrl: str(
-      new URL(env.VITE_MATCH_HUB_URL, apiBaseUrl).toString(),
-      new URL('/hubs/game', apiBaseUrl).toString(),
-    ),
-    realtimeHubUrl: str(
-      new URL(env.VITE_REALTIME_HUB_URL, apiBaseUrl).toString(),
-      new URL('/hubs/realtime', apiBaseUrl).toString(),
-    ),
+    matchHubUrl: new URL(str(env.VITE_MATCH_HUB_URL, '/hubs/game'), apiBaseUrl).toString(),
+    realtimeHubUrl: new URL(
+      str(env.VITE_REALTIME_HUB_URL, '/hubs/realtime'),
+      apiBaseUrl,
+    ).toString(),
   },
   auth: {
     tokenRefreshMargin: num(env.VITE_AUTH_TOKEN_REFRESH_MARGIN, 30000),

@@ -1,3 +1,8 @@
+import type { ConfigurationDataType } from '@/features/games/types'
+
+export const MatchEndReason = { Win: 0, Draw: 1, Abandoned: 2, Timeout: 3 } as const
+export type MatchEndReason = (typeof MatchEndReason)[keyof typeof MatchEndReason]
+
 // El backend serializa los enums como números (System.Text.Json por defecto).
 const MatchStatus = {
   Pending: 0,
@@ -30,6 +35,7 @@ interface MatchParticipantDto {
   avatar: string | null
   seat: number | null
   type: ParticipantType
+  abandonedAt: string | null
 }
 
 interface MatchConfigurationDto {
@@ -37,18 +43,34 @@ interface MatchConfigurationDto {
   gameConfigurationId: number
   configId: number
   name: string
+  displayName: string
+  dataType: ConfigurationDataType
+  order: number
+  optionName: string | null
+  optionDisplayName: string | null
   value: string
 }
 
 interface MatchDto {
   id: number
   gameId: number
-  /** Id del participante que creó la partida, no el userId. */
+  gameModule: string
+  gameVersion: number
+  engineVersion: number
+  minPlayers: number
+  maxPlayers: number | null
+  maxDuration: string | null
+  creatorUserId: number | null
+  revision: number | null
+  winnerSeats: number[]
+  endReason: MatchEndReason | null
+  startErrorCode?: string
+  /** Id del participante que actualmente es dueño. */
   ownerId: number | null
   isCustomMatch: boolean
   status: MatchStatus
   visibility: MatchVisibility
-  /** Sólo llega a participantes y admins. */
+  /** Solo llega al dueño mientras la sala espera. */
   joinCode: string | null
   createdAt: string
   endedAt: string | null
@@ -83,10 +105,9 @@ interface CreateCustomMatchRequest {
 }
 
 interface JoinMatchRequest {
-  joinCode?: string | null
   password?: string | null
   seat?: number | null
-  type: ParticipantType
+  type: typeof ParticipantType.Player
 }
 
 export { MatchStatus, MatchVisibility, ParticipantType }

@@ -1,10 +1,8 @@
 <script setup lang="ts">
   import { computed, ref, watch } from 'vue'
-  import { useRouter } from 'vue-router'
-  import { isAxiosError } from 'axios'
   import { Lock, Users } from '@lucide/vue'
   import { toast } from 'vue-sonner'
-  import { normalizeApiError } from '@/shared/lib/apiError'
+  import { matchError } from '../lib/errors'
   import {
     Dialog,
     DialogContent,
@@ -14,23 +12,12 @@
   } from '@/shared/ui/components/dialog'
   import { Button } from '@/shared/ui/components/button'
   import { Input } from '@/shared/ui/components/input'
-  import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectItemText,
-    SelectTrigger,
-    SelectValue,
-  } from '@/shared/ui/components/select'
   import { matchesApi } from '../api/matchesApi'
-  import { availableSeats } from '../lib/presentation'
   import { MatchVisibility, ParticipantType, type MatchDto } from '../types'
-  import type { GameDto } from '@/features/games/types'
 
   const props = defineProps<{
     open: boolean
     match: MatchDto | null
-    game: GameDto | null
   }>()
 
   const emit = defineEmits<{
@@ -38,26 +25,18 @@
     (e: 'joined', value: MatchDto): void
   }>()
 
-  const seat = ref<number | null>(null)
   const password = ref('')
   const joining = ref(false)
   const joinError = ref<string | null>(null)
-  const router = useRouter()
 
   const privateMatch = computed(() => props.match?.visibility === MatchVisibility.Private)
-  const seats = computed(() =>
-    props.match && props.game ? availableSeats(props.match, props.game.maxPlayers) : [],
-  )
-  const hasSeats = computed(() => seats.value.length > 0)
-
   function resetForm() {
-    seat.value = seats.value[0] ?? null
     password.value = ''
     joinError.value = null
   }
 
   async function join() {
-    if (!props.match || seat.value === null) return
+    if (!props.match || joining.value) return
     if (privateMatch.value && !password.value.trim()) {
       joinError.value = 'Ingresá la contraseña para entrar.'
       return
@@ -69,27 +48,12 @@
     try {
       const updated = await matchesApi.join(props.match.id, {
         type: ParticipantType.Player,
-        seat: seat.value,
-        password: privateMatch.value ? password.value.trim() : null,
+        password: privateMatch.value ? password.value : null,
       })
-      toast.success('Te uniste a la partida.')
+      if (!updated.startErrorCode) toast.success('Te uniste a la partida.')
       emit('joined', updated)
     } catch (caught) {
-      const status = isAxiosError(caught) ? caught.response?.status : undefined
-      const message =
-        status === 401
-          ? 'Contraseña incorrecta.'
-          : (normalizeApiError(caught).message ?? 'No se pudo unir a la partida.')
-
-      // El listado puede estar desactualizado; el backend lo confirma con 409
-      // «El usuario ya participa en la partida.»: no hay nada que volver a intentar.
-      if (status === 409 && message.includes('ya participa') && props.match) {
-        toast.info('Ya participás en esta partida.')
-        emit('update:open', false)
-        void router.push({ name: 'MatchWaiting', params: { matchId: props.match.id } })
-        return
-      }
-
+      const message = matchError(caught)
       joinError.value = message
       toast.error(message)
     } finally {
@@ -98,7 +62,7 @@
   }
 
   watch(
-    [() => props.open, () => props.match, () => props.game],
+    [() => props.open, () => props.match],
     () => {
       if (props.open) resetForm()
     },
@@ -111,34 +75,18 @@
     <DialogContent>
       <DialogHeader>
         <DialogTitle>Unirse a la partida</DialogTitle>
-        <DialogDescription> Elegí el asiento y, si es privada, la contraseña. </DialogDescription>
+        <DialogDescription> El juego te asignará un lugar al entrar. </DialogDescription>
       </DialogHeader>
 
       <form @submit.prevent="join" class="mt-5 space-y-4">
-        <div>
-          <div class="text-sm font-semibold">Asiento</div>
-          <Select v-model="seat" :disabled="!hasSeats || joining">
-            <SelectTrigger class="w-full">
-              <SelectValue placeholder="Asiento" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem v-for="available in seats" :key="available" :value="String(available)">
-                <SelectItemText>Asiento {{ available }}</SelectItemText>
-              </SelectItem>
-            </SelectContent>
-          </Select>
-          <p v-if="!hasSeats" class="mt-1 text-xs text-muted-foreground">
-            No quedan asientos disponibles.
-          </p>
-        </div>
-
         <div v-if="privateMatch" class="rounded-lg border border-border bg-surface/60 p-3.5">
           <div class="flex items-center gap-2">
             <Lock :size="14" class="shrink-0 text-muted-foreground" aria-hidden="true" />
-            <span class="text-sm font-semibold">Contraseña</span>
+            <label for="dialog-join-password" class="text-sm font-semibold">Contraseña</label>
           </div>
           <Input
             id="dialog-join-password"
+            maxlength="100"
             v-model="password"
             type="password"
             autocomplete="current-password"
@@ -147,7 +95,6 @@
             :aria-invalid="!!joinError"
             :disabled="joining"
           />
-          <p v-if="joinError" class="mt-1 text-xs font-medium text-danger">{{ joinError }}</p>
         </div>
 
         <div v-if="!privateMatch" class="text-sm text-muted-foreground">
@@ -155,16 +102,17 @@
           Partida pública: cualquiera puede unirse sin contraseña.
         </div>
 
+        <p v-if="joinError" role="alert" class="text-sm text-danger">{{ joinError }}</p>
         <div class="mt-4 flex flex-wrap gap-2">
           <Button
             type="button"
             variant="outline"
-            :disabled="joining || !seat"
+            :disabled="joining"
             @click="emit('update:open', false)"
           >
             Cancelar
           </Button>
-          <Button type="submit" :disabled="joining || !seat">
+          <Button type="submit" :disabled="joining">
             {{ joining ? 'Uniendo…' : 'Unirse' }}
           </Button>
         </div>

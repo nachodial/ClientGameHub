@@ -3,14 +3,12 @@
   import { ArrowRight } from '@lucide/vue'
   import { RouterLink } from 'vue-router'
   import { Button } from '@/shared/ui/components/button'
-  import { formatDuration, formatPlayers, getGameVisual } from '../lib/presentation'
+  import { getGameVisual } from '../lib/presentation'
   import type { GameDto } from '../types'
 
   const props = defineProps<{ game: GameDto }>()
 
   const visual = computed(() => getGameVisual(props.game))
-  const duration = computed(() => formatDuration(props.game.maxDuration))
-  const players = computed(() => formatPlayers(props.game.minPlayers, props.game.maxPlayers))
 </script>
 
 <template>

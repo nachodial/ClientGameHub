@@ -6,7 +6,7 @@ import type { JsonValue, RealtimeConnectionStatus } from '@/shared/lib/realtime/
 import type { RealtimeHubClient } from '@/shared/lib/realtime/realtimeHubClient'
 import { useMatchLobby } from '../composables/useMatchLobby'
 
-let handlers: Record<string, () => void> = {}
+let handlers: Record<string, (event: { matchId: number }) => void> = {}
 let statusListener: ((status: RealtimeConnectionStatus) => void) | null = null
 
 const client = {
@@ -62,7 +62,10 @@ describe('useMatchLobby', () => {
     expect(connect).toHaveBeenCalled()
     expect(invoke).toHaveBeenCalledWith('JoinMatchGroup', 42)
 
-    handlers.MatchUpdated?.()
+    expect(onChanged).toHaveBeenCalledTimes(1)
+    onChanged.mockClear()
+    handlers.MatchUpdated?.({ matchId: 43 })
+    handlers.MatchUpdated?.({ matchId: 42 })
     expect(onChanged).toHaveBeenCalledTimes(1)
 
     matchId.value = 43
@@ -80,6 +83,7 @@ describe('useMatchLobby', () => {
     const { onChanged } = mountLobby()
     await flushPromises()
 
+    onChanged.mockClear()
     invoke.mockClear()
     statusListener?.('disconnected')
     statusListener?.('connected')

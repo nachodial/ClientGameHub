@@ -51,8 +51,7 @@
   }
 
   function availabilityOf(match: MatchDto): { allowed: boolean; reason: string | null } {
-    const game = gameOf(match)
-    return getJoinAvailability(match, game?.maxPlayers ?? null, props.currentUserId)
+    return getJoinAvailability(match, match.maxPlayers, props.currentUserId)
   }
 
   function ownerName(match: MatchDto): string | null {
@@ -108,7 +107,7 @@
 
     <template #players="{ row }">
       <div class="text-foreground font-semibold">
-        {{ capacityLabel(row, gameOf(row)?.maxPlayers ?? null) }}
+        {{ capacityLabel(row, row.maxPlayers) }}
       </div>
     </template>
 
@@ -127,12 +126,6 @@
 
     <template #actions="{ row }">
       <div class="flex items-center justify-end gap-2">
-        <!-- <span
-          v-for="seatNumber in playerSeats(row)"
-          :key="seatNumber"
-          class="grid size-6 place-items-center rounded-full bg-surface text-[10px] font-semibold text-muted-foreground ring-1 ring-inset ring-border"
-          >{{ seatNumber }}</span
-        > -->
         <Button v-if="isParticipant(row, props.currentUserId)" as-child size="sm">
           <RouterLink :to="{ name: 'MatchWaiting', params: { matchId: row.id } }">
             Ir a la sala

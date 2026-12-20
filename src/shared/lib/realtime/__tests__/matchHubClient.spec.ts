@@ -12,9 +12,8 @@ const signalRMocks = vi.hoisted(() => {
     onreconnecting: vi.fn<(...args: never[]) => void>(),
     onreconnected: vi.fn<(...args: never[]) => void>(),
   }
-  const withUrl = vi.fn<
-    (url: string, options: { accessTokenFactory: () => string | Promise<string> }) => void
-  >()
+  const withUrl =
+    vi.fn<(url: string, options: { accessTokenFactory: () => string | Promise<string> }) => void>()
 
   class HubConnectionBuilderMock {
     withUrl(...args: [string, { accessTokenFactory: () => string | Promise<string> }]) {
@@ -45,7 +44,7 @@ vi.mock('@microsoft/signalr', () => ({
   LogLevel: { Warning: 3 },
 }))
 
-import { MatchHubClient } from '../matchHubClient'
+import { MatchHubClient, type ActionRejection } from '../matchHubClient'
 
 describe('MatchHubClient', () => {
   beforeEach(() => {
@@ -76,11 +75,18 @@ describe('MatchHubClient', () => {
       accessTokenFactory: () => 'current-token',
     })
 
-    await client.sendAction('PlacePiece', { column: 3 })
+    await client.sendAction('PlacePiece', { column: 3 }, 7)
 
-    expect(signalRMocks.connection.invoke).toHaveBeenCalledWith('SendAction', 'PlacePiece', {
-      column: 3,
-    })
+    expect(signalRMocks.connection.invoke).toHaveBeenCalledWith(
+      'SendAction',
+      'PlacePiece',
+      {
+        column: 3,
+      },
+      7,
+    )
+    await client.requestSnapshot()
+    expect(signalRMocks.connection.invoke).toHaveBeenCalledWith('RequestSnapshot')
   })
 
   it('exposes ActionRejected as a dedicated subscription', () => {
@@ -89,7 +95,7 @@ describe('MatchHubClient', () => {
       matchId: 42,
       accessTokenFactory: () => 'current-token',
     })
-    const onRejected = vi.fn<(reason: string) => void>()
+    const onRejected = vi.fn<(reason: ActionRejection) => void>()
 
     client.onActionRejected(onRejected)
 

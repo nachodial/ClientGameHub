@@ -6,12 +6,6 @@ import {
   type MatchParticipantDto,
 } from '../types'
 
-/**
- * `Game.MaxPlayers` puede ser null. Mientras se define el inicio manual,
- * la UI ofrece hasta 8 asientos y siempre deja lugar para un jugador más.
- */
-const FALLBACK_SEAT_LIMIT = 8
-
 export function matchStatusLabel(status: MatchStatus): string {
   switch (status) {
     case MatchStatus.Pending:
@@ -63,44 +57,6 @@ export function ownerParticipant(
   return match.participants.find((participant) => participant.id === match.ownerId) ?? null
 }
 
-/** Asientos de jugadores ocupados (los espectadores no cuentan). */
-export function occupiedPlayerSeats(match: Pick<MatchDto, 'participants'>): Set<number> {
-  return new Set(
-    match.participants
-      .filter(
-        (participant) => participant.type === ParticipantType.Player && participant.seat !== null,
-      )
-      .map((participant) => participant.seat as number),
-  )
-}
-
-export function seatLimit(maxPlayers: number | null, players: number): number {
-  if (maxPlayers !== null) return maxPlayers
-  return Math.max(FALLBACK_SEAT_LIMIT, players + 1)
-}
-
-export function availableSeats(
-  match: Pick<MatchDto, 'participants'>,
-  maxPlayers: number | null,
-): number[] {
-  const occupied = occupiedPlayerSeats(match)
-  const limit = seatLimit(maxPlayers, playerCount(match))
-  const seats: number[] = []
-
-  for (let seat = 1; seat <= limit; seat++) {
-    if (!occupied.has(seat)) seats.push(seat)
-  }
-
-  return seats
-}
-
-export function nextAvailableSeat(
-  match: Pick<MatchDto, 'participants'>,
-  maxPlayers: number | null,
-): number | null {
-  return availableSeats(match, maxPlayers)[0] ?? null
-}
-
 export interface JoinAvailability {
   allowed: boolean
   reason: string | null
@@ -116,9 +72,6 @@ export function getJoinAvailability(
     return { allowed: false, reason: matchStatusLabel(match.status) }
   if (maxPlayers !== null && playerCount(match) >= maxPlayers)
     return { allowed: false, reason: 'La partida está completa.' }
-  if (availableSeats(match, maxPlayers).length === 0)
-    return { allowed: false, reason: 'No quedan asientos disponibles.' }
-
   return { allowed: true, reason: null }
 }
 
