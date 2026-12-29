@@ -6,7 +6,7 @@
   import { matchError, startFailureMessage } from '../lib/errors'
   import { Button } from '@/shared/ui/components/button'
   import { matchesApi } from '../api/matchesApi'
-  import { ParticipantType } from '../types'
+  import { MatchStatus, ParticipantType } from '../types'
 
   type PageState = 'joining' | 'error' | 'invalid'
 
@@ -39,7 +39,10 @@
       })
       if (current !== attemptId) return
       if (match.startErrorCode) toast.error(startFailureMessage)
-      await router.replace({ name: 'MatchWaiting', params: { matchId: match.id } })
+      await router.replace({
+        name: match.status === MatchStatus.Started ? 'MatchPlay' : 'MatchWaiting',
+        params: { matchId: match.id },
+      })
     } catch (caught) {
       if (current !== attemptId) return
       state.value = 'error'

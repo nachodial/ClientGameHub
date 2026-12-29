@@ -1,6 +1,12 @@
 import { http } from '@/shared/lib/http'
 import type { PagedResult } from '@/shared/types/pagination'
-import type { CreateCustomMatchRequest, JoinMatchRequest, MatchDto, MatchListQuery } from '../types'
+import type {
+  CreateCustomMatchRequest,
+  JoinMatchRequest,
+  MatchDto,
+  MatchListQuery,
+  MatchReconnectStatus,
+} from '../types'
 
 export const matchesApi = {
   async index(query: MatchListQuery = {}): Promise<PagedResult<MatchDto>> {
@@ -10,6 +16,13 @@ export const matchesApi = {
 
   async show(matchId: number): Promise<MatchDto> {
     const { data } = await http.get<MatchDto>(`/matches/${matchId}`)
+    return data
+  },
+
+  async reconnectStatus(matchId: number, signal: AbortSignal): Promise<MatchReconnectStatus> {
+    const { data } = await http.get<MatchReconnectStatus>(`/matches/${matchId}/reconnect-status`, {
+      signal,
+    })
     return data
   },
 

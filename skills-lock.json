@@ -1,17 +1,101 @@
 {
-  "version": 1,
   "skills": {
+    "create-adaptable-composable": {
+      "commit": "198f0cd8f7f9c0a3d9b566ccc16de6677519ee78",
+      "computedHash": "7e2a1f90dc400bfee0067e0c9fb74180be650765a93088918456cd9fdedad635",
+      "skillPath": "skills/create-adaptable-composable/SKILL.md",
+      "source": "vuejs-ai/skills",
+      "sourceType": "github"
+    },
+    "frontend-design": {
+      "commit": "719bc4d770751e89b8937629f83a2f87bcdef070",
+      "computedHash": "83485963700bcf11d5bf78118facb301676b69d918fee2e45a95e7f1a2840f6c",
+      "skillPath": "skills/frontend-design/SKILL.md",
+      "source": "anthropics/skills",
+      "sourceType": "github"
+    },
+    "frontend-design-review": {
+      "commit": "a50fc3f32c922763fef923d8ce4623fd5badbf73",
+      "computedHash": "79e26e53651e90a60c1b36284cf8edf5c7f0fba9e25058b47b2adf81f7e0bdef",
+      "skillPath": ".github/skills/frontend-design-review/SKILL.md",
+      "source": "microsoft/skills",
+      "sourceType": "github"
+    },
     "shadcn-vue": {
-      "source": "unovue/shadcn-vue",
-      "sourceType": "github",
+      "computedHash": "09c20227ab52ff29896e8372dda0627111e6f3958d76f17180d86ae0eb182586",
       "skillPath": "skills/shadcn-vue/SKILL.md",
-      "computedHash": "02e09dcd144b3d1f821153a7ef7cece8b2cde4390010e69e03855f1056cf8848"
+      "source": "unovue/shadcn-vue",
+      "sourceType": "github"
+    },
+    "theme-factory": {
+      "commit": "719bc4d770751e89b8937629f83a2f87bcdef070",
+      "computedHash": "f426a07c06316201360be19324f2689c5bd3ab2d1669848c9383c321efa4386f",
+      "skillPath": "skills/theme-factory/SKILL.md",
+      "source": "anthropics/skills",
+      "sourceType": "github"
     },
     "vue": {
-      "source": "antfu/skills",
-      "sourceType": "github",
+      "computedHash": "973126c2d026d971177def462808c99b65965b3f88e6769282aa300c214af66f",
       "skillPath": "skills/vue/SKILL.md",
-      "computedHash": "29ad402cf2ff868b3b43160883fbc42e135223655a41d16092d0d205f2c1ed31"
+      "source": "antfu/skills",
+      "sourceType": "github"
+    },
+    "vue-best-practices": {
+      "commit": "198f0cd8f7f9c0a3d9b566ccc16de6677519ee78",
+      "computedHash": "2b4ee45c8b9d77d99896c510ca1c0ecb56914b7bdda84dcbd872f3941d3b9f54",
+      "skillPath": "skills/vue-best-practices/SKILL.md",
+      "source": "vuejs-ai/skills",
+      "sourceType": "github"
+    },
+    "vue-debug-guides": {
+      "commit": "198f0cd8f7f9c0a3d9b566ccc16de6677519ee78",
+      "computedHash": "ede183882859cc9abf9425590a8adc66823879dd70484d0ea197cfcf6b3fbba4",
+      "skillPath": "skills/vue-debug-guides/SKILL.md",
+      "source": "vuejs-ai/skills",
+      "sourceType": "github"
+    },
+    "vue-jsx-best-practices": {
+      "commit": "198f0cd8f7f9c0a3d9b566ccc16de6677519ee78",
+      "computedHash": "517d9776075b40a2d3e0b5100d712310bc1aab7071341860a0f406d2ba2cf496",
+      "skillPath": "skills/vue-jsx-best-practices/SKILL.md",
+      "source": "vuejs-ai/skills",
+      "sourceType": "github"
+    },
+    "vue-options-api-best-practices": {
+      "commit": "198f0cd8f7f9c0a3d9b566ccc16de6677519ee78",
+      "computedHash": "8700f2d8b4c0751a707d2a74000ab6c58087f455a90c5d86e00af0e1fca0961c",
+      "skillPath": "skills/vue-options-api-best-practices/SKILL.md",
+      "source": "vuejs-ai/skills",
+      "sourceType": "github"
+    },
+    "vue-pinia-best-practices": {
+      "commit": "198f0cd8f7f9c0a3d9b566ccc16de6677519ee78",
+      "computedHash": "3f7ab354e80570361571e9dbb6d90b9495d2d214c15fca788da6b8a181cd1cff",
+      "skillPath": "skills/vue-pinia-best-practices/SKILL.md",
+      "source": "vuejs-ai/skills",
+      "sourceType": "github"
+    },
+    "vue-router-best-practices": {
+      "commit": "198f0cd8f7f9c0a3d9b566ccc16de6677519ee78",
+      "computedHash": "6618c4b95765c4777de9d1d6500b372836c73ecc5ad0f4134ac65f71fb06513f",
+      "skillPath": "skills/vue-router-best-practices/SKILL.md",
+      "source": "vuejs-ai/skills",
+      "sourceType": "github"
+    },
+    "vue-testing-best-practices": {
+      "commit": "198f0cd8f7f9c0a3d9b566ccc16de6677519ee78",
+      "computedHash": "f4dc766acbf3883e5840669dbc347d519b084f559db6704ea6257b8e2443cdec",
+      "skillPath": "skills/vue-testing-best-practices/SKILL.md",
+      "source": "vuejs-ai/skills",
+      "sourceType": "github"
+    },
+    "webapp-testing": {
+      "commit": "719bc4d770751e89b8937629f83a2f87bcdef070",
+      "computedHash": "48cd9a742a59250edec6db89cf081ef5465f365e2133f6d6c5e29c380b754b7d",
+      "skillPath": "skills/webapp-testing/SKILL.md",
+      "source": "anthropics/skills",
+      "sourceType": "github"
     }
-  }
+  },
+  "version": 2
 }

@@ -1,13 +1,37 @@
 <script setup lang="ts">
   import { Plus, Zap } from '@lucide/vue'
-  import { computed, onMounted, ref } from 'vue'
-  import { useRoute } from 'vue-router'
+  import { computed, onMounted, ref, watch } from 'vue'
+  import { matchesApi } from '../api/matchesApi'
+  import { boardPlayer } from '../lib/boardAccess'
+  import { MatchStatus, type MatchDto } from '../types'
+  import { useAuthStore } from '@/features/auth/stores/authStore'
+  import { RouterLink, useRoute } from 'vue-router'
   import { Button } from '@/shared/ui/components/button'
   import { useGamesStore } from '@/features/games/stores/gamesStore'
   import type { GameDto } from '@/features/games/types'
   import MatchesList from '../components/MatchesList.vue'
 
   const route = useRoute()
+  const resume = ref<MatchDto | null>(null)
+  const auth = useAuthStore()
+  watch(
+    [() => Number(route.query.resume), () => auth.user?.id ?? (Number(auth.claims?.sub) || null)],
+    async ([id, user], _, cleanup) => {
+      resume.value = null
+      if (!id || !user) return
+      let active = true
+      cleanup(() => {
+        active = false
+      })
+      try {
+        const detail = await matchesApi.show(id)
+        if (active && boardPlayer(detail, user)) resume.value = detail
+      } catch {
+        /* El listado sigue disponible. */
+      }
+    },
+    { immediate: true },
+  )
   const gamesStore = useGamesStore()
 
   const gameQueryId = computed(() => {
@@ -53,6 +77,11 @@
       </div>
     </header>
 
+    <Button v-if="resume && resume.status !== MatchStatus.Started" as-child
+      ><RouterLink :to="{ name: 'MatchPlay', params: { matchId: resume.id } }"
+        >Ver resultado</RouterLink
+      ></Button
+    >
     <MatchesList :game="selectedGame" v-model:createOpen="createOpen" v-model:joinOpen="joinOpen" />
   </div>
 </template>

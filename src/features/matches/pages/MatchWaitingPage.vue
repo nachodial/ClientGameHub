@@ -10,11 +10,12 @@
     RefreshCw,
     TriangleAlert,
   } from '@lucide/vue'
-  import { RouterLink, useRoute, useRouter } from 'vue-router'
+  import { RouterLink, useRouter } from 'vue-router'
   import { appConfig } from '@/shared/config'
   import { toast } from 'vue-sonner'
   import { matchError, startFailureMessage } from '../lib/errors'
-  import { useMatchState } from '../composables/useMatchState'
+  import { useMatchDetail } from '../composables/useMatchDetail'
+  import { boardPlayer } from '../lib/boardAccess'
   import { Button } from '@/shared/ui/components/button'
   import { Input } from '@/shared/ui/components/input'
   import { useAuthStore } from '@/features/auth/stores/authStore'
@@ -33,12 +34,11 @@
     ownerParticipant,
     playerCount,
   } from '../lib/presentation'
-  import { MatchStatus, MatchEndReason, ParticipantType, type MatchDto } from '../types'
+  import { MatchStatus, MatchEndReason, ParticipantType } from '../types'
 
-  const route = useRoute()
+  const { match, matchId, currentUserId, fetchDetail } = useMatchDetail()
   const router = useRouter()
   const auth = useAuthStore()
-  const match = ref<MatchDto | null>(null)
   const game = ref<GameDto | null>(null)
   const loading = ref(true)
   const refreshing = ref(false)
@@ -55,15 +55,6 @@
   let requestId = 0
   let copiedTimer: number | undefined
 
-  const matchId = computed(() => {
-    const raw = route.params.matchId
-    const value = Number(Array.isArray(raw) ? raw[0] : raw)
-    return Number.isInteger(value) && value > 0 ? value : null
-  })
-  const currentUserId = computed(() => {
-    const id = auth.user?.id ?? (auth.claims?.sub ? Number(auth.claims.sub) : null)
-    return id !== null && Number.isInteger(id) && id > 0 ? id : null
-  })
   const inMatch = computed(() =>
     match.value ? isParticipant(match.value, currentUserId.value) : false,
   )
@@ -100,16 +91,6 @@
   const canCancel = computed(
     () => !closed.value && (auth.hasRole('Admin') || (isOwner.value && pending.value)),
   )
-  const boardId = computed(() => {
-    const room = match.value
-    if (!room || !player.value || room.revision === null) return null
-    if (room.status === MatchStatus.Started && player.value.abandonedAt) return null
-    return started.value ||
-      room.status === MatchStatus.Finished ||
-      (room.status === MatchStatus.Canceled && room.revision > 0)
-      ? room.id
-      : null
-  })
   const winner = computed(() => {
     const room = match.value
     if (!room) return ''
@@ -138,7 +119,7 @@
   async function load({ silent = false } = {}) {
     const current = ++requestId
     const id = matchId.value
-    if (id === null) {
+    if (!Number.isSafeInteger(id) || id <= 0) {
       loading.value = false
       notFound.value = true
       return
@@ -148,9 +129,8 @@
     error.value = null
     notFound.value = false
     try {
-      const detail = await matchesApi.show(id)
-      if (current !== requestId) return
-      match.value = detail
+      const detail = await fetchDetail()
+      if (!detail || current !== requestId) return
       // El catálogo puede ocultar un juego después de crear la sala.
       if (!silent) {
         void gamesApi
@@ -242,18 +222,13 @@
     refresh,
     notice,
   )
-  const session = useMatchState(
-    () => boardId.value,
-    () => currentUserId.value,
-    refresh,
-    notice,
-  )
-  const { snapshot, synced, status, problem } = session
-
+  watch([match, currentUserId], ([room, user]) => {
+    if (room && boardPlayer(room, user))
+      void router.replace({ name: 'MatchPlay', params: { matchId: room.id } })
+  })
   function reload() {
     actionError.value = ''
     refresh()
-    if (boardId.value) session.recover()
     if (lobby.disconnected.value) lobby.retry()
   }
 
@@ -402,26 +377,6 @@
       <p v-if="pending && lobby.disconnected.value" role="alert" class="text-sm text-danger">
         Perdiste la conexión con la sala. Pulsá «Recargar» para volver.
       </p>
-      <section
-        v-if="boardId"
-        class="rounded-xl border border-border bg-card p-5"
-        aria-live="polite"
-      >
-        <h2 class="font-bold">{{ started ? 'Partida en curso' : 'Estado final' }}</h2>
-        <p v-if="problem" class="text-danger">{{ problem }}</p>
-        <p v-else-if="!synced">
-          {{ status === 'reconnecting' ? 'Reconectando…' : 'Cargando la partida…' }}
-        </p>
-        <p v-else-if="snapshot?.activeSeats.length" class="mt-1 text-sm">
-          Turno de {{ namesOf(snapshot.activeSeats) }}
-        </p>
-        <p v-if="started" class="mt-2 text-sm text-muted-foreground">
-          Todavía no podés jugar desde acá. Mantené la partida abierta para conservar tu lugar.
-        </p>
-        <Button v-if="problem" class="mt-3" variant="outline" size="sm" @click="reload"
-          >Reintentar conexión</Button
-        >
-      </section>
 
       <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem] lg:items-start">
         <section

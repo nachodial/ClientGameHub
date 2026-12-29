@@ -25,7 +25,7 @@ In the future it will also host live gameplay and a quick matchmaking queue.
   feature-only components in `components/`, HTTP calls in `api/`, state in `stores/`.
 - `src/shared/` must stay generic: never import feature-specific code into it, and it must not know
   about concrete games or game states (ADR-001).
-- Static assets belong in `src/assets/` or `public/`.
+- Game-specific gameplay assets live within their game module. Global static assets belong in `src/assets/` or `public/`.
 - Unit tests are colocated in `src/**/__tests__/`; browser journeys live in `e2e/`.
 - Respect API permissions and protect private data, credentials and invitation codes.
 - Update and run the relevant tests when changing behavior.

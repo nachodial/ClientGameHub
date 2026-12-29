@@ -14,6 +14,12 @@ export const matchesRoutes: RouteRecordRaw[] = [
     meta: { title: 'Sala de espera', layout: 'default' },
   },
   {
+    path: '/matches/:matchId(\\d+)/play',
+    name: 'MatchPlay',
+    component: () => import('./pages/MatchPlayPage.vue'),
+    meta: { title: 'Partida', layout: 'play' },
+  },
+  {
     path: '/join',
     name: 'JoinMatch',
     component: () => import('./pages/JoinMatchPage.vue'),

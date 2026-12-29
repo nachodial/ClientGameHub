@@ -7,10 +7,10 @@
  * 2. registrarlo en `src/app/layouts/index.ts`,
  * 3. agregarlo acá y referenciarlo desde `meta.layout` en la ruta.
  */
-export type LayoutName = 'default' | 'auth'
+export type LayoutName = 'default' | 'auth' | 'play'
 
 export const DEFAULT_LAYOUT_NAME: LayoutName = 'default'
 
 export function isLayoutName(value: unknown): value is LayoutName {
-  return value === 'default' || value === 'auth'
+  return value === 'default' || value === 'auth' || value === 'play'
 }

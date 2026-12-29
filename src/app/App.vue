@@ -2,6 +2,7 @@
   import { computed, onBeforeUnmount, watch } from 'vue'
   import { RouterView, useRoute } from 'vue-router'
   import { resolveLayout } from '@/app/layouts'
+  import MatchReconnectOverlay from '@/features/matches/components/MatchReconnectOverlay.vue'
   import { appConfig } from '@/shared/config'
   import { Toaster } from '@/shared/ui/components/sonner'
   import { realtimeClient, useRealtimeConnection } from '@/shared/composables/useRealtimeConnection'
@@ -36,5 +37,6 @@
   <component :is="layout">
     <RouterView />
   </component>
+  <MatchReconnectOverlay />
   <Toaster position="top-center" rich-colors :expanded="true" />
 </template>

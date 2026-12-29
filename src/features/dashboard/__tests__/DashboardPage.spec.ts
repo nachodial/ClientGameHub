@@ -1,3 +1,4 @@
+import { createPinia } from 'pinia'
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import DashboardPage from '../pages/DashboardPage.vue'
@@ -6,6 +7,7 @@ describe('DashboardPage', () => {
   it('shows the game discovery workspace', () => {
     const wrapper = mount(DashboardPage, {
       global: {
+        plugins: [createPinia()],
         stubs: {
           RouterLink: { template: '<a><slot /></a>' },
         },

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+  import { boardPlayer } from '../lib/boardAccess'
   import { computed, onMounted, ref, watch } from 'vue'
   import { useRouter } from 'vue-router'
   import { RefreshCw, Search, SlidersHorizontal, X } from '@lucide/vue'
@@ -181,7 +182,10 @@
     // El listado puede estar desactualizado: si ya participamos, directo a la sala.
     if (isParticipant(match, currentUserId.value)) {
       toast.info('Ya participás en esta partida.')
-      void router.push({ name: 'MatchWaiting', params: { matchId: match.id } })
+      void router.push({
+        name: boardPlayer(match, currentUserId.value) ? 'MatchPlay' : 'MatchWaiting',
+        params: { matchId: match.id },
+      })
       return
     }
     joinMatch.value = match
@@ -192,14 +196,20 @@
     if (match.startErrorCode) toast.error(startFailureMessage)
     localCreateOpen.value = false
     emit('created', match)
-    void router.push({ name: 'MatchWaiting', params: { matchId: match.id } })
+    void router.push({
+      name: boardPlayer(match, currentUserId.value) ? 'MatchPlay' : 'MatchWaiting',
+      params: { matchId: match.id },
+    })
   }
 
   /** Unión correcta: cierra el diálogo y lleva a la sala de espera. */
   function onJoined(match: MatchDto) {
     if (match.startErrorCode) toast.error(startFailureMessage)
     localJoinOpen.value = false
-    void router.push({ name: 'MatchWaiting', params: { matchId: match.id } })
+    void router.push({
+      name: boardPlayer(match, currentUserId.value) ? 'MatchPlay' : 'MatchWaiting',
+      params: { matchId: match.id },
+    })
   }
 
   onMounted(async () => {

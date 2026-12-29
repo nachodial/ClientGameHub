@@ -1,4 +1,5 @@
 <script setup lang="ts">
+  import { boardPlayer } from '../lib/boardAccess'
   import { computed } from 'vue'
   import { Lock } from '@lucide/vue'
   import { RouterLink } from 'vue-router'
@@ -127,8 +128,21 @@
     <template #actions="{ row }">
       <div class="flex items-center justify-end gap-2">
         <Button v-if="isParticipant(row, props.currentUserId)" as-child size="sm">
-          <RouterLink :to="{ name: 'MatchWaiting', params: { matchId: row.id } }">
-            Ir a la sala
+          <RouterLink
+            :to="{
+              name: boardPlayer(row, currentUserId) ? 'MatchPlay' : 'MatchWaiting',
+              params: { matchId: row.id },
+            }"
+          >
+            {{
+              row.status === MatchStatus.Pending
+                ? 'Ir a la sala'
+                : boardPlayer(row, currentUserId)
+                  ? row.status === MatchStatus.Started
+                    ? 'Retomar partida'
+                    : 'Ver resultado'
+                  : 'Ver detalle'
+            }}
           </RouterLink>
         </Button>
         <Button

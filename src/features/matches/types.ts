@@ -91,6 +91,12 @@ interface MatchListQuery {
   sort?: string
 }
 
+interface MatchReconnectStatus {
+  gracePeriodMs: number
+  /** Null mientras quede alguna conexión al tablero. */
+  remainingMs: number | null
+}
+
 interface MatchConfigurationRequest {
   gameConfigurationId: number
   value: string
@@ -119,4 +125,5 @@ export type {
   MatchDto,
   MatchListQuery,
   MatchParticipantDto,
+  MatchReconnectStatus,
 }

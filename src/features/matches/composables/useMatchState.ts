@@ -15,11 +15,16 @@ export function useMatchState(
   const problem = ref('')
   const synced = ref(false)
   const retry = ref(0)
+  const sending = ref(false)
+  const rejection = ref('')
+  let dispatch = (_type: string, _payload: JsonValue, _revision: number) => {}
   let request = () => {}
 
   watch(
     [matchId, userId, retry],
     ([id, user], _, onCleanup) => {
+      sending.value = false
+      rejection.value = ''
       snapshot.value = null
       synced.value = false
       problem.value = ''
@@ -35,21 +40,41 @@ export function useMatchState(
         synced.value = false
         problem.value = message
       }
-      function waitForState() {
+      function waitForState(recoverOnTimeout = true) {
         window.clearTimeout(timer)
         timer = window.setTimeout(
-          () => fail('La partida tarda en cargar. Volvé a intentarlo.'),
+          () =>
+            recoverOnTimeout ? request() : fail('La partida tarda en cargar. Volvé a intentarlo.'),
           8000,
         )
       }
       request = () => {
+        synced.value = false
         if (hub.status !== 'connected') {
           retry.value++
           return
         }
         problem.value = ''
-        waitForState()
+        waitForState(false)
         void hub.requestSnapshot().catch(() => fail('No pudimos actualizar la partida.'))
+      }
+      dispatch = (type, payload, revision) => {
+        if (
+          disposed ||
+          sending.value ||
+          !synced.value ||
+          hub.status !== 'connected' ||
+          revision !== snapshot.value?.revision ||
+          snapshot.value.status !== 1
+        )
+          return
+        sending.value = true
+        rejection.value = ''
+        window.clearTimeout(timer)
+        timer = window.setTimeout(request, 8000)
+        void hub.sendAction(type, payload, revision).catch(() => {
+          if (!disposed && sending.value && snapshot.value?.revision === revision) request()
+        })
       }
       const off = [
         hub.onStatusChange((next) => {
@@ -68,6 +93,9 @@ export function useMatchState(
         }),
         hub.onStateUpdated((state) => {
           if (snapshot.value && state.revision < snapshot.value.revision) return
+          if (synced.value && snapshot.value?.revision === state.revision) return
+          sending.value = false
+          rejection.value = ''
           window.clearTimeout(timer)
           const previous = snapshot.value
           snapshot.value = state
@@ -77,6 +105,12 @@ export function useMatchState(
             refreshDetail()
         }),
         hub.onActionRejected(({ code }) => {
+          sending.value = false
+          if (!code.startsWith('core.')) {
+            window.clearTimeout(timer)
+            rejection.value = code
+            return
+          }
           if (code === 'core.conflict') {
             synced.value = false
             waitForState()
@@ -87,9 +121,12 @@ export function useMatchState(
               ? 'El juego no está disponible en este momento.'
               : 'No pudimos actualizar la partida.',
           )
-          if (code === 'core.not_participant') refreshDetail()
+          refreshDetail()
         }),
-        hub.onMatchEnded(refreshDetail),
+        hub.onMatchEnded(() => {
+          if (snapshot.value?.status === 1) request()
+          refreshDetail()
+        }),
         ...(['PlayerDisconnected', 'PlayerReconnected'] as const).map((event) =>
           hub.onPresence(event, (data) => {
             if (data.matchId === id) onPresence(event, data)
@@ -108,5 +145,14 @@ export function useMatchState(
     { immediate: true },
   )
 
-  return { snapshot, synced, status, problem, recover: () => request() }
+  return {
+    snapshot,
+    synced,
+    status,
+    problem,
+    sending,
+    rejection,
+    send: (type: string, payload: JsonValue, revision: number) => dispatch(type, payload, revision),
+    recover: () => request(),
+  }
 }

@@ -1,5 +1,6 @@
 import type { Component } from 'vue'
 import { DEFAULT_LAYOUT_NAME, isLayoutName, type LayoutName } from '@/shared/types/layout'
+import PlayLayout from './PlayLayout.vue'
 import AuthLayout from './AuthLayout.vue'
 import DefaultLayout from './DefaultLayout.vue'
 
@@ -12,6 +13,7 @@ import DefaultLayout from './DefaultLayout.vue'
  */
 const layouts: Record<LayoutName, Component> = {
   default: DefaultLayout,
+  play: PlayLayout,
   auth: AuthLayout,
 }
 

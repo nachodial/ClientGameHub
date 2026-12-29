@@ -6,12 +6,13 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import MatchPlayPage from '../pages/MatchPlayPage.vue'
 import MatchWaitingPage from '../pages/MatchWaitingPage.vue'
 import { matchesApi } from '../api/matchesApi'
 import { gamesApi } from '@/features/games/api/gamesApi'
 import type { GameDto } from '@/features/games/types'
 import type { MatchDto } from '../types'
-import { MatchStatus, MatchVisibility, ParticipantType } from '../types'
+import { MatchEndReason, MatchStatus, MatchVisibility, ParticipantType } from '../types'
 
 vi.mock('../api/matchesApi', () => ({
   matchesApi: {
@@ -40,7 +41,7 @@ const game: GameDto = {
   engineVersion: 1,
   minPlayers: 2,
   maxPlayers: 4,
-  gameModule: 'c4',
+  gameModule: 'connect-four',
   hostingMode: 0,
   externalEndpoint: null,
   hidden: false,
@@ -52,7 +53,7 @@ function makeMatch(participants: number): MatchDto {
   return {
     id: 7,
     gameId: 1,
-    gameModule: 'c4',
+    gameModule: 'connect-four',
     gameVersion: 1,
     engineVersion: 1,
     minPlayers: 2,
@@ -86,6 +87,7 @@ function makeRouter() {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
+      { path: '/matches/:matchId/play', name: 'MatchPlay', component: MatchPlayPage },
       { path: '/matches', name: 'Matches', component: { template: '<div />' } },
       { path: '/matches/:matchId(\\d+)', name: 'MatchWaiting', component: { template: '<div />' } },
       { path: '/games/:gameId(\\d+)', name: 'GameInfo', component: { template: '<div />' } },
@@ -95,9 +97,9 @@ function makeRouter() {
   return router
 }
 
-async function mountPage(userId?: number) {
+async function mountPage(userId?: number, play = false) {
   const router = makeRouter()
-  await router.push('/matches/7')
+  await router.push(play ? '/matches/7/play' : '/matches/7')
   await router.isReady()
 
   const pinia = createPinia()
@@ -109,7 +111,7 @@ async function mountPage(userId?: number) {
       email: null,
       roles: ['Guest'],
     }
-  const wrapper = mount(MatchWaitingPage, {
+  const wrapper = mount(play ? MatchPlayPage : MatchWaitingPage, {
     global: { plugins: [router, pinia] },
     attachTo: document.body,
   })
@@ -167,6 +169,7 @@ describe('MatchWaitingPage', () => {
       .filter((svg) => svg.classes().some((c) => c.startsWith('lucide-check')))
     expect(check).toHaveLength(0)
     expect(wrapper.text()).toContain('Faltan 1 jugadores para el mínimo.')
+    wrapper.unmount()
   })
 
   it('reemplaza el spinner por un check cuando se alcanza el mínimo', async () => {
@@ -183,6 +186,7 @@ describe('MatchWaitingPage', () => {
       .findAll('svg')
       .filter((svg) => svg.classes().some((c) => c.startsWith('lucide-check')))
     expect(check).toHaveLength(1)
+    wrapper.unmount()
   })
 
   it('usa los cupos de la sala aunque el catálogo ya no incluya el juego', async () => {
@@ -209,18 +213,20 @@ describe('MatchWaitingPage', () => {
     const proto = MatchHubClient.prototype
     const connect = vi.spyOn(proto, 'connect').mockResolvedValue()
     const disconnect = vi.spyOn(proto, 'disconnect').mockResolvedValue()
+    vi.spyOn(proto, 'status', 'get').mockReturnValue('connected')
+    const request = vi.spyOn(proto, 'requestSnapshot').mockResolvedValue(null)
     const connection = vi.spyOn(proto, 'onStatusChange')
     const listen = vi.spyOn(proto, 'onStateUpdated')
     const detail = { ...makeMatch(2), status: MatchStatus.Started, revision: 2, joinCode: null }
     mockedShow.mockResolvedValue(detail)
-    const { wrapper } = await mountPage(200)
+    const { wrapper } = await mountPage(200, true)
     expect(connect).toHaveBeenCalledOnce()
     expect(wrapper.text()).toContain('Cargando la partida')
     const update = listen.mock.calls[0]![0]
     const state = {
       status: MatchStatus.Started,
       revision: 3,
-      state: {},
+      state: { boardState: Array.from({ length: 6 }, () => Array<number>(7).fill(0)), turn: 2 },
       activeSeats: [2],
       result: null,
     }
@@ -239,8 +245,57 @@ describe('MatchWaitingPage', () => {
     update(state)
     await flushPromises()
     expect(wrapper.text()).toContain('Turno de Jugador1')
+    window.dispatchEvent(new Event('focus'))
+    await flushPromises()
+    expect(request).toHaveBeenCalledOnce()
+    expect(wrapper.text()).toContain('Sincronizando tablero…')
     wrapper.unmount()
     expect(disconnect).toHaveBeenCalledOnce()
+  })
+
+  it('mantiene visible el resultado al volver a la pestaña y durante una reconexión', async () => {
+    const proto = MatchHubClient.prototype
+    vi.spyOn(proto, 'connect').mockResolvedValue()
+    vi.spyOn(proto, 'disconnect').mockResolvedValue()
+    vi.spyOn(proto, 'status', 'get').mockReturnValue('connected')
+    const request = vi.spyOn(proto, 'requestSnapshot').mockResolvedValue(null)
+    const listen = vi.spyOn(proto, 'onStateUpdated')
+    const connection = vi.spyOn(proto, 'onStatusChange')
+    mockedShow.mockResolvedValue({
+      ...makeMatch(2),
+      status: MatchStatus.Finished,
+      revision: 8,
+      endReason: MatchEndReason.Win,
+      winnerSeats: [2],
+      joinCode: null,
+    })
+
+    const { wrapper } = await mountPage(200, true)
+    try {
+      listen.mock.calls[0]![0]({
+        status: MatchStatus.Finished,
+        revision: 8,
+        state: { boardState: Array.from({ length: 6 }, () => Array<number>(7).fill(0)), turn: 2 },
+        activeSeats: [],
+        result: { reason: MatchEndReason.Win, winnerSeats: [2] },
+      })
+      await flushPromises()
+      expect(wrapper.get('.feedback h2').text()).toBe('Fin de la partida')
+
+      mockedShow.mockClear()
+      window.dispatchEvent(new Event('focus'))
+      await flushPromises()
+      expect(wrapper.get('.feedback h2').text()).toBe('Fin de la partida')
+      expect(mockedShow).not.toHaveBeenCalled()
+      expect(request).not.toHaveBeenCalled()
+
+      connection.mock.calls[0]![0]('reconnecting')
+      await flushPromises()
+      expect(wrapper.get('.feedback h2').text()).toBe('Fin de la partida')
+      expect(wrapper.get('.feedback p').text()).toBe('Ganó Jugador1.')
+    } finally {
+      wrapper.unmount()
+    }
   })
 
   it.each([
@@ -256,7 +311,7 @@ describe('MatchWaitingPage', () => {
       const detail = makeMatch(2)
       detail.participants[0]!.abandonedAt = '2026-10-20T18:32:00Z'
       mockedShow.mockResolvedValue({ ...detail, status, revision })
-      const { wrapper } = await mountPage(userId)
+      const { wrapper } = await mountPage(userId, true)
       expect(connect).toHaveBeenCalledTimes(allowed ? 1 : 0)
       wrapper.unmount()
     },
