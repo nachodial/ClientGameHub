@@ -24,7 +24,7 @@ const props = defineProps<{ match: MatchDto }>()
 const emit = defineEmits<{ retire: [] }>()
 const route = useRoute()
 const games = useGamesStore()
-const { checked, failed, gracePeriodMs, remainingMs } = useMatchReconnect(props.match.id, () =>
+const { gracePeriodMs, remainingMs } = useMatchReconnect(props.match.id, () =>
   emit('retire'),
 )
 const visual = computed(() => getGameVisual(props.match))
@@ -59,18 +59,18 @@ async function abandon() {
 </script>
 
 <template>
-  <article class="overflow-hidden rounded-xl border bg-card text-card-foreground">
+  <article v-if="remainingMs !== null && remainingMs > 0" class="overflow-hidden rounded-xl border bg-card text-card-foreground">
     <div class="flex items-center justify-between gap-3 p-4">
-      <div class="min-w-0 space-y-1" :aria-busy="!checked && !failed">
+      <div class="min-w-0 space-y-1">
         <div class="flex items-center gap-2">
           <span class="grid size-7 shrink-0 place-items-center rounded-md sm:size-9" :class="visual.tone">
             <component :is="visual.icon" class="size-4 sm:size-5" aria-hidden="true" />
           </span>
           <h2 class="min-w-0 wrap-anywhere text-sm leading-tight font-bold sm:text-base">
-            {{ gameName }} <br /> En curso...
+            {{ gameName }}
           </h2>
         </div>
-        <p v-if="remainingMs !== null && remainingMs > 0" class="text-sm text-muted-foreground">
+        <p class="text-sm text-muted-foreground">
           Volvé en {{ Math.ceil(remainingMs / 1000) }} s para conservar tu lugar.
         </p>
       </div>
@@ -78,7 +78,7 @@ async function abandon() {
       <div class="flex shrink-0 flex-col items-end gap-2">
         <Button as-child>
           <RouterLink class="pointer-events-auto w-full" :to="{ name: 'MatchPlay', params: { matchId: match.id } }">
-            Volver
+            Retomar partida
             <ArrowRight data-icon="inline-end" aria-hidden="true" />
           </RouterLink>
         </Button>
@@ -105,7 +105,7 @@ async function abandon() {
         </Dialog>
       </div>
     </div>
-    <progress v-if="remainingMs !== null" class="reconnect-progress block h-1.5 w-full appearance-none border-0"
+    <progress class="reconnect-progress block h-1.5 w-full appearance-none border-0"
       :max="gracePeriodMs" :value="remainingMs" aria-label="Tiempo para volver a la partida"
       :aria-valuetext="`${Math.ceil(remainingMs / 1000)} segundos`" />
   </article>

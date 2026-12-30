@@ -34,5 +34,12 @@ export function useMatchDetail() {
       if (request === generation) throw error
     }
   }
-  return { match, matchId, currentUserId, fetchDetail }
+
+  /** Adopta la respuesta de una acción y descarta lecturas anteriores de la sala. */
+  function acceptDetail(detail: MatchDto) {
+    generation++
+    match.value = detail
+  }
+
+  return { match, matchId, currentUserId, fetchDetail, acceptDetail }
 }

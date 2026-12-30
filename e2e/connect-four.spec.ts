@@ -17,6 +17,8 @@ async function createConnectFourRoom(page: Page) {
 async function startConnectFour(page: Page, rival: Page) {
   await page.goto('/games')
   await rival.goto(await createConnectFourRoom(page))
+  await expect(rival.getByRole('heading', { name: '4 en línea', exact: true })).toBeVisible()
+  await rival.getByRole('button', { name: 'Unirse', exact: true }).click()
   await expect(page).toHaveURL(/\/matches\/\d+\/play$/)
   await expect(rival).toHaveURL(page.url())
 }
@@ -42,7 +44,7 @@ test('dos invitados juegan, retoman la partida y consultan el resultado', async 
     const overlay = rival.getByRole('complementary', { name: 'Partidas que podés retomar' })
     await expect(overlay).toBeVisible()
     await expect(rival.getByRole('region', { name: 'Tus partidas en curso' })).toHaveCount(0)
-    await overlay.getByRole('link', { name: 'Volver', exact: true }).click()
+    await overlay.getByRole('link', { name: 'Retomar partida', exact: true }).click()
     await expect(rival.getByRole('heading', { name: 'Tu turno' })).toBeVisible()
     expect(
       await rival.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
@@ -91,7 +93,7 @@ test('dos invitados juegan, retoman la partida y consultan el resultado', async 
       .click()
     await expect(progress).toBeVisible()
 
-    await overlay.getByRole('link', { name: 'Volver', exact: true }).click()
+    await overlay.getByRole('link', { name: 'Retomar partida', exact: true }).click()
     await expect(rival).toHaveURL(playUrl)
     await expect(overlay).toBeHidden()
     for (const [p, n] of [
@@ -105,7 +107,8 @@ test('dos invitados juegan, retoman la partida y consultan el resultado', async 
       await column(p, n).click()
     for (const p of [page, rival]) {
       await expect(p.getByText(/^Ganó /)).toBeVisible()
-      await expect(column(p, 1)).toBeDisabled()
+      await expect(p.getByRole('heading', { name: 'Tablero final' })).toBeVisible()
+      await expect(column(p, 1)).toHaveCount(0)
       await expect(p.locator('[data-piece="1"]')).toHaveCount(4)
     }
     await expect(page.getByRole('heading', { name: '¡Ganaste!' })).toBeVisible()

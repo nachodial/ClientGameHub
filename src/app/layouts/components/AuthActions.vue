@@ -5,7 +5,7 @@
 
 <template>
   <!-- En mobile el acceso se muestra con etiqueta completa dentro del menú de navegación. -->
-  <div class="hidden items-center gap-1 sm:flex">
+  <div class="hidden items-center gap-1 lg:flex">
     <HoverLabelLink to="/login" :icon="LogIn" label="Ingresar" />
     <HoverLabelLink to="/register" :icon="UserPlus" label="Crear cuenta" />
   </div>

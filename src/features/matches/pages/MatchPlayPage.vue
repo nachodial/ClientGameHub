@@ -10,6 +10,7 @@
   import { matchesApi } from '../api/matchesApi'
   import { matchError } from '../lib/errors'
   import { boardPlayer } from '../lib/boardAccess'
+  import { returnToMatches } from '../lib/returnToMatches'
   import { MatchStatus, MatchEndReason } from '../types'
   import { useMatchDetail } from '../composables/useMatchDetail'
   import { useMatchState } from '../composables/useMatchState'
@@ -76,25 +77,31 @@
       room.value?.status === MatchStatus.Started &&
       (!snapshot.value || snapshot.value.status === MatchStatus.Started),
   )
+  const canPlayTurn = computed(() => {
+    const state = snapshot.value
+    const seat = player.value?.seat
+    return (
+      !!state &&
+      seat != null &&
+      running.value &&
+      synced.value &&
+      status.value === 'connected' &&
+      !busy.value &&
+      state.activeSeats.includes(seat) &&
+      state.revision >= (room.value?.revision ?? 0)
+    )
+  })
   const input = computed<GameInput | null>(() => {
     const match = room.value,
       state = snapshot.value,
       seat = player.value?.seat
     if (!match || !state || seat == null) return null
-    const enabled =
-      running.value &&
-      synced.value &&
-      status.value === 'connected' &&
-      !sending.value &&
-      !busy.value &&
-      state.activeSeats.includes(seat) &&
-      state.revision >= (match.revision ?? 0)
     return {
       participants: match.participants,
       configurations: match.configurations,
       snapshot: state,
       seat,
-      enabled,
+      enabled: canPlayTurn.value && !sending.value,
       rejection: rejection.value,
       send: (type, payload, revision) => {
         if (input.value?.enabled && match.id === id.value && state === snapshot.value)
@@ -115,6 +122,7 @@
       snapshot.value?.status === MatchStatus.Finished ||
       snapshot.value?.status === MatchStatus.Canceled,
   )
+  const visibleError = computed(() => error.value || (finished.value ? '' : problem.value))
   const feedback = computed(() => {
     const state = snapshot.value
     if (!state || (!finished.value && !synced.value))
@@ -133,7 +141,7 @@
       if (!winners.length)
         return {
           title: 'Partida finalizada',
-          detail: 'Podés consultar el tablero final.',
+          detail: '',
           icon: Flag,
         }
       const won = winners.includes(player.value?.seat ?? -1)
@@ -149,8 +157,6 @@
         icon: won ? Trophy : Flag,
       }
     }
-    if (sending.value)
-      return { title: 'Enviando jugada…', detail: 'Esperando confirmación.', icon: LoaderCircle }
     if (state.activeSeats.includes(player.value?.seat ?? -1))
       return { title: 'Tu turno', detail: 'Elegí tu próxima jugada.', icon: MousePointer2 }
     return {
@@ -161,7 +167,7 @@
   })
   async function exitView() {
     if (finished.value) {
-      await router.push({ name: 'Matches', query: { resume: id.value } })
+      await router.push(returnToMatches(router) ?? { name: 'Matches', query: { tab: 'mine' } })
       return
     }
 
@@ -207,8 +213,8 @@
 </script>
 <template>
   <div class="space-y-4">
-    <p v-if="error || problem" role="alert">
-      {{ error || problem }}
+    <p v-if="visibleError" role="alert">
+      {{ visibleError }}
       <Button variant="outline" @click="reload">Reintentar</Button>
     </p>
     <p v-if="!snapshot && !synced && !problem && !error" role="status">
@@ -224,7 +230,7 @@
         ><section
           v-if="snapshot"
           class="feedback"
-          :class="{ active: input?.enabled, final: finished }"
+          :class="{ active: canPlayTurn, final: finished }"
           role="status"
           aria-atomic="true"
         >
@@ -233,7 +239,9 @@
           /></span>
           <div class="min-w-0">
             <h2>{{ feedback.title }}</h2>
-            <p>{{ input?.enabled && hint ? hint : feedback.detail }}</p>
+            <p v-if="feedback.detail || (canPlayTurn && hint)">
+              {{ canPlayTurn && hint ? hint : feedback.detail }}
+            </p>
           </div>
         </section></template
       >

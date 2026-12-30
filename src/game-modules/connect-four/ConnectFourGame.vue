@@ -1,7 +1,7 @@
 <script setup lang="ts">
   import { computed } from 'vue'
   import { winningCells } from './winningCells'
-  import { MatchEndReason } from '@/features/matches/types'
+  import { MatchEndReason, MatchStatus } from '@/features/matches/types'
   import { Grid2x2 } from '@lucide/vue'
   import { z } from 'zod'
   import ConnectFourBoard from './components/ConnectFourBoard.vue'
@@ -12,6 +12,11 @@
     turn: z.literal([1, 2]),
   })
   const board = computed(() => schema.safeParse(props.input.snapshot.state))
+  const finished = computed(
+    () =>
+      props.input.snapshot.status === MatchStatus.Finished ||
+      props.input.snapshot.status === MatchStatus.Canceled,
+  )
   const dark = computed(() =>
     props.input.configurations.some((c) => c.name === 'board-theme' && c.optionName === 'dark'),
   )
@@ -50,13 +55,16 @@
               : 'Elegí una columna para soltar tu ficha amarilla.'
           "
         />
-        <ConnectFourBoard
-          v-if="board.success"
-          :rows="board.data.boardState"
-          :enabled="input.enabled"
-          :winning="winning"
-          @choose="choose"
-        />
+        <section v-if="board.success" :aria-labelledby="finished ? 'final-board-title' : undefined">
+          <h2 v-if="finished" id="final-board-title" class="mb-2">Tablero final</h2>
+          <ConnectFourBoard
+            :rows="board.data.boardState"
+            :enabled="input.enabled"
+            :winning="winning"
+            :read-only="finished"
+            @choose="choose"
+          />
+        </section>
         <p v-else role="alert">No pudimos leer el tablero. Volvé a cargar la partida.</p>
         <p v-if="input.rejection" role="alert">
           {{ errors[input.rejection] ?? 'No se pudo realizar la jugada.' }}

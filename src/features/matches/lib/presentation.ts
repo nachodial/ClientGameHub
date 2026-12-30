@@ -9,7 +9,7 @@ import {
 export function matchStatusLabel(status: MatchStatus): string {
   switch (status) {
     case MatchStatus.Pending:
-      return 'Esperando jugadores'
+      return 'En espera'
     case MatchStatus.Started:
       return 'En juego'
     case MatchStatus.Finished:
@@ -95,9 +95,9 @@ export function formatMatchDate(value: string): string {
   }).format(date)
 }
 
-export function buildInviteLink(joinCode: string, origin?: string): string {
+export function buildInviteLink(joinCode: string, matchId: number, origin?: string): string {
   const base = origin ?? (typeof window !== 'undefined' ? window.location.origin : '')
-  return `${base}/join?code=${encodeURIComponent(joinCode)}`
+  return `${base}/join?code=${encodeURIComponent(joinCode)}&matchId=${matchId}`
 }
 
 /** Acepta un código suelto o un link de invitación completo. */

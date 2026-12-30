@@ -30,6 +30,14 @@ In the future it will also host live gameplay and a quick matchmaking queue.
 - Respect API permissions and protect private data, credentials and invitation codes.
 - Update and run the relevant tests when changing behavior.
 
+## Browser verification
+
+- Verify visible frontend changes in Playwright at desktop and mobile widths.
+- Use Vite on `127.0.0.1`. If the sandbox denies the loopback bind, request execution outside the
+  sandbox for the local server and browser run.
+- On this Ubuntu workspace, run headless Chromium checks from the repo root through
+  `.playwright-runtime.local/with-libs` when the system libraries are unavailable.
+
 ## Design System (Summary of DESIGN.md)
 
 - **Look**: a compact, contemporary game room; an operational product UI — neither a game-launcher
@@ -56,12 +64,16 @@ In the future it will also host live gameplay and a quick matchmaking queue.
 
 ### Player-facing language
 
+- Follow [the GameHub glossary](docs/glosario.md). A partida covers the whole play session. Use sala
+  de espera for its waiting view and tablero final for the completed board.
 - Write concise, natural Rioplatense Spanish with voseo in all UI text, including dialogs,
   notifications, errors and accessible labels. Explain what the player can do and the direct
   consequences that matter for the decision at hand.
-- Omit hypothetical edge cases, internal processing, implementation details and private data.
-  Use the current situation. In a waiting room, say “Si salís, dejás tu lugar libre.” During play,
-  say “Si abandonás, podrías perder la partida.”
+- Keep server-only information out of the player interface, including internal IDs, engine versions,
+  hosting details and routine request or confirmation states. Show feedback when it helps the
+  player act or understand an error or a meaningful change.
+- Omit hypothetical edge cases, redundant explanations and private data. Describe consequences
+  when they matter for the current decision. During play, say “Si abandonás, podrías perder la partida.”
 - Translate known errors into plain language and suggest a useful next step when available.
   Never display raw exceptions, server diagnostics, internal codes or revision numbers.
 

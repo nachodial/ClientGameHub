@@ -8,7 +8,7 @@
   import { Button } from '@/shared/ui/components/button'
   import MatchesList from '@/features/matches/components/MatchesList.vue'
   import { gamesApi } from '../api/gamesApi'
-  import { formatPlayers, getGameVisual, hostingModeLabel } from '../lib/presentation'
+  import { getGameVisual } from '../lib/presentation'
   import { getExtraSections } from '../lib/sections'
   import type { GameDto } from '../types'
 
@@ -24,12 +24,8 @@
   const error = ref<string | null>(null)
   const notFound = ref(false)
   const matchCreateOpen = ref(false)
-  const matchJoinOpen = ref(false)
 
   const visual = computed(() => (game.value ? getGameVisual(game.value) : null))
-  const players = computed(() =>
-    game.value ? formatPlayers(game.value.minPlayers, game.value.maxPlayers) : '',
-  )
   const paragraphs = computed(() => {
     const text = game.value?.instructions.trim()
     return text
@@ -42,7 +38,6 @@
   const extraSections = computed(() => getExtraSections(game.value))
   const tabs = computed<Tab[]>(() => [
     { id: 'info', label: 'Información' },
-    { id: 'rules', label: 'Reglas' },
     { id: 'matches', label: 'Partidas' },
     ...extraSections.value.map((section) => ({ id: section.id, label: section.label })),
   ])
@@ -167,70 +162,45 @@
 
     <template v-else-if="game && visual">
       <section class="overflow-hidden rounded-xl bg-surface" aria-labelledby="game-title">
-        <div class="grid gap-6 p-6 sm:p-8 lg:grid-cols-[minmax(0,1fr)_16rem] lg:items-center">
-          <div class="order-2 lg:order-1">
-            <div class="flex flex-wrap items-center gap-2">
-              <span
-                :class="[
-                  'inline-flex items-center gap-1.5 text-xs font-semibold',
-                  game.hidden ? 'text-danger' : 'text-primary',
-                ]"
-              >
-              </span>
-            </div>
-
+        <div class="grid gap-6 p-5 sm:p-8 lg:grid-cols-[minmax(0,1fr)_16rem] lg:items-center">
+          <div>
             <h1
               id="game-title"
-              class="mt-3 font-heading text-3xl font-bold tracking-[-0.035em] sm:text-4xl"
+              class="font-heading text-3xl font-bold tracking-[-0.035em] sm:text-4xl"
             >
               {{ game.displayName }}
             </h1>
             <p class="mt-3 max-w-2xl text-base leading-7 text-muted-foreground">
               {{ game.description }}
             </p>
-            <p class="mt-4 text-sm font-semibold">
-              {{ players }}
-            </p>
-
             <div class="mt-6 flex flex-wrap gap-2">
               <Button type="button" @click="openCreateMatch">
                 <Plus data-icon="inline-start" aria-hidden="true" /> Crear partida
               </Button>
-              <Button as-child variant="outline">
-                <RouterLink :to="{ name: 'Matches', query: { gameId: game?.id } }"
-                  >Buscar partida <ArrowRight data-icon="inline-end" aria-hidden="true"
-                /></RouterLink>
-              </Button>
-              <Button as-child variant="outline">
-                <RouterLink :to="{ name: 'Games' }">
-                  <ArrowLeft data-icon="inline-start" aria-hidden="true" /> Catálogo
+              <Button v-if="activeTab !== 'matches'" as-child variant="outline">
+                <RouterLink :to="{ query: { tab: 'matches' } }">
+                  Buscar partida <ArrowRight data-icon="inline-end" aria-hidden="true" />
                 </RouterLink>
               </Button>
             </div>
           </div>
 
           <div
-            :class="[
-              'relative order-1 flex aspect-[16/9] items-end overflow-hidden rounded-lg p-5 lg:order-2 lg:aspect-square',
-              visual.tone,
-            ]"
+            aria-hidden="true"
+            :class="['hidden aspect-[4/3] place-items-center rounded-lg lg:grid', visual.tone]"
           >
             <component
               :is="visual.icon"
-              :size="120"
-              :stroke-width="1.25"
-              class="absolute -right-4 -top-4 opacity-20"
+              :size="100"
+              :stroke-width="1.5"
+              class="opacity-60"
               aria-hidden="true"
             />
-            <span class="relative font-heading text-lg font-bold tracking-tight">
-              {{ visual.label }}
-            </span>
           </div>
         </div>
       </section>
 
       <nav
-        ref="tabsNav"
         aria-label="Secciones del juego"
         class="flex gap-1 overflow-x-auto overflow-y-clip border-b border-border"
       >
@@ -250,80 +220,45 @@
         </RouterLink>
       </nav>
 
-      <section
-        v-if="activeTab === 'info'"
-        class="grid gap-8 lg:grid-cols-[minmax(0,1fr)_18rem]"
-        aria-labelledby="about-heading"
-      >
-        <div class="space-y-8">
-          <div>
-            <h2 id="about-heading" class="text-xl font-bold tracking-[-0.02em]">
-              Acerca del juego
-            </h2>
-            <p class="mt-3 max-w-prose text-base leading-7 text-muted-foreground">
-              {{ game.description }}
-            </p>
-          </div>
-
-          <div v-if="game.configurations.length" class="border-t border-border pt-6">
-            <h2 class="text-xl font-bold tracking-[-0.02em]">Opciones de partida</h2>
-            <p class="mt-1 text-sm text-muted-foreground">
-              Ajustes que se eligen al crear una sala.
-            </p>
-            <ul class="mt-4 flex flex-wrap gap-2">
-              <li
-                v-for="configuration in game.configurations"
-                :key="configuration.id"
-                class="rounded-md border border-border bg-card px-3 py-1.5 text-sm font-medium"
-              >
-                {{ configuration.displayName }}
-              </li>
-            </ul>
-          </div>
-        </div>
-
-        <aside class="lg:border-l lg:border-border lg:pl-8" aria-labelledby="details-heading">
-          <h2
-            id="details-heading"
-            class="text-xs font-semibold uppercase tracking-wide text-muted-foreground"
+      <div v-if="activeTab === 'info'" class="max-w-prose space-y-6">
+        <section aria-labelledby="rules-heading">
+          <h2 id="rules-heading" class="text-xl font-bold tracking-[-0.02em]">Cómo se juega</h2>
+          <div
+            v-if="paragraphs.length"
+            class="mt-3 space-y-4 text-base leading-7 text-muted-foreground"
           >
-            Ficha
-          </h2>
-          <dl class="mt-3 divide-y divide-border text-sm">
-            <div class="flex items-baseline justify-between gap-4 py-2.5">
-              <dt class="text-muted-foreground">Jugadores</dt>
-              <dd class="font-semibold">{{ players }}</dd>
-            </div>
-            <div class="flex items-baseline justify-between gap-4 py-2.5">
-              <dt class="text-muted-foreground">Modalidad</dt>
-              <dd class="font-semibold">{{ hostingModeLabel(game.hostingMode) }}</dd>
-            </div>
-            <div class="flex items-baseline justify-between gap-4 py-2.5">
-              <dt class="text-muted-foreground">Versión</dt>
-              <dd class="font-semibold">v{{ game.version }}</dd>
-            </div>
-          </dl>
-        </aside>
-      </section>
+            <p v-for="(paragraph, index) in paragraphs" :key="index">{{ paragraph }}</p>
+          </div>
+          <p v-else class="mt-3 text-sm text-muted-foreground">
+            Este juego todavía no tiene reglas publicadas.
+          </p>
+        </section>
 
-      <section v-else-if="activeTab === 'rules'" class="max-w-3xl" aria-labelledby="rules-heading">
-        <h2 id="rules-heading" class="text-xl font-bold tracking-[-0.02em]">Cómo se juega</h2>
-        <div
-          v-if="paragraphs.length"
-          class="mt-3 space-y-4 text-base leading-7 text-muted-foreground"
+        <section
+          v-if="game.configurations.length"
+          class="border-t border-border pt-6"
+          aria-labelledby="options-heading"
         >
-          <p v-for="(paragraph, index) in paragraphs" :key="index">{{ paragraph }}</p>
-        </div>
-        <p v-else class="mt-3 text-sm text-muted-foreground">
-          Este juego todavía no tiene reglas publicadas.
-        </p>
-      </section>
+          <h2 id="options-heading" class="text-xl font-bold tracking-[-0.02em]">
+            Opciones de partida
+          </h2>
+          <ul class="mt-3 flex flex-wrap gap-2">
+            <li
+              v-for="configuration in game.configurations"
+              :key="configuration.id"
+              class="rounded-md border border-border bg-card px-3 py-1.5 text-sm font-medium"
+            >
+              {{ configuration.displayName }}
+            </li>
+          </ul>
+        </section>
+      </div>
 
       <MatchesList
         v-else-if="activeTab === 'matches'"
-        :game="game ?? undefined"
+        :game="game"
+        hide-game-column
         v-model:createOpen="matchCreateOpen"
-        v-model:joinOpen="matchJoinOpen"
       />
       <component v-else-if="activeExtraSection" :is="activeExtraSection.component" :game="game" />
     </template>

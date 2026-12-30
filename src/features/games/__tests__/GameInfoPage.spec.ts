@@ -8,6 +8,7 @@ import { gamesApi } from '../api/gamesApi'
 import { matchesApi } from '@/features/matches/api/matchesApi'
 import type { PagedResult } from '@/shared/types/pagination'
 import type { CreateCustomMatchRequest, JoinMatchRequest, MatchDto } from '@/features/matches/types'
+import { MatchStatus, MatchVisibility } from '@/features/matches/types'
 import type { GameDto } from '../types'
 
 vi.mock('../api/gamesApi', () => ({
@@ -109,17 +110,69 @@ describe('GameInfoPage', () => {
     })
   })
 
-  it('renders the general information of the game', async () => {
+  it('reúne la descripción, las reglas y las opciones sin mostrar la ficha técnica', async () => {
     mockedShow.mockResolvedValue(connectFour)
 
     const { wrapper } = await mountAt('/games/1')
 
     expect(wrapper.get('h1').text()).toBe('4 en línea')
-    expect(wrapper.text()).toContain('Conecta 4 fichas')
-    expect(wrapper.text()).toContain('2 jugadores')
+    expect(wrapper.text().match(/Conecta 4 fichas/g)).toHaveLength(1)
+    expect(wrapper.text()).toContain('Elegí una columna para soltar tu ficha.')
+    expect(wrapper.text()).toContain('Gana quien conecte 4 en línea.')
+    expect(wrapper.text()).not.toMatch(/Ficha|Modalidad|Versión|2 jugadores/)
     expect(wrapper.text()).not.toContain('15 min')
     expect(wrapper.text()).toContain('Tema del tablero')
+    expect(wrapper.findAll('nav a').map((link) => link.text())).toEqual([
+      'Juegos',
+      'Información',
+      'Partidas',
+    ])
     expect(mockedShow).toHaveBeenCalledWith(1)
+  })
+
+  it('omite la columna Juego y el ID de las partidas en la pestaña del juego', async () => {
+    mockedShow.mockResolvedValue(connectFour)
+    mockedMatchesIndex.mockResolvedValue({
+      items: [
+        {
+          id: 12,
+          gameId: 1,
+          gameModule: 'connect-four',
+          gameVersion: 1,
+          engineVersion: 1,
+          minPlayers: 2,
+          maxPlayers: 2,
+          maxDuration: null,
+          creatorUserId: 5,
+          ownerId: null,
+          revision: 0,
+          endReason: null,
+          winnerSeats: [],
+          isCustomMatch: true,
+          status: MatchStatus.Pending,
+          visibility: MatchVisibility.Public,
+          joinCode: null,
+          createdAt: '2026-10-20T18:30:00Z',
+          endedAt: null,
+          participants: [],
+          configurations: [],
+        },
+      ],
+      page: 1,
+      pageSize: 20,
+      totalCount: 1,
+      totalPages: 1,
+    })
+
+    const { wrapper } = await mountAt('/games/1?tab=matches')
+
+    const table = wrapper.get('table')
+    expect(table.findAll('thead th').map((cell) => cell.text())).not.toContain('Juego')
+    expect(table.findAll('thead th').map((cell) => cell.text())).not.toContain('ID')
+    expect(table.get('tbody').text()).not.toMatch(/4 en línea|#12/)
+    expect(table.get('tbody').text()).toContain('Unirse')
+    expect(wrapper.get('ul[aria-label="Partidas encontradas"]').text()).not.toContain('4 en línea')
+    expect(mockedMatchesIndex).toHaveBeenCalledWith(expect.objectContaining({ gameId: 1 }))
   })
 
   it('el botón buscar partida navega al listado de partidas del juego', async () => {
@@ -127,16 +180,14 @@ describe('GameInfoPage', () => {
 
     const { wrapper, router } = await mountAt('/games/1')
 
-    expect(wrapper.text()).toContain('Información')
-    expect(wrapper.text()).toContain('Reglas')
-
     const buscar = wrapper.findAll('a, button').find((el) => el.text() === 'Buscar partida')
     expect(buscar).toBeDefined()
     await buscar!.trigger('click')
     await flushPromises()
 
-    expect(router.currentRoute.value.name).toBe('Matches')
-    expect(router.currentRoute.value.query.gameId).toBe('1')
+    expect(router.currentRoute.value.name).toBe('GameInfo')
+    expect(router.currentRoute.value.query.tab).toBe('matches')
+    expect(mockedMatchesIndex).toHaveBeenCalledWith(expect.objectContaining({ gameId: 1 }))
   })
 
   it('el botón crear partida abre el diálogo con el juego preseleccionado y navega a la pestaña Partidas', async () => {

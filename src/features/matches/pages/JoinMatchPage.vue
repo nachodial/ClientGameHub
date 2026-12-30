@@ -1,111 +1,165 @@
 <script setup lang="ts">
-  import { onMounted, ref } from 'vue'
-  import { LoaderCircle, TriangleAlert, UserPlus } from '@lucide/vue'
+  import { computed, onBeforeUnmount, shallowRef, watch } from 'vue'
+  import { isAxiosError } from 'axios'
   import { RouterLink, useRoute, useRouter } from 'vue-router'
   import { toast } from 'vue-sonner'
-  import { matchError, startFailureMessage } from '../lib/errors'
+  import { useAuthStore } from '@/features/auth/stores/authStore'
+  import { gamesApi } from '@/features/games/api/gamesApi'
+  import { getGameVisual } from '@/features/games/lib/presentation'
   import { Button } from '@/shared/ui/components/button'
   import { matchesApi } from '../api/matchesApi'
-  import { MatchStatus, ParticipantType } from '../types'
-
-  type PageState = 'joining' | 'error' | 'invalid'
+  import { boardPlayer } from '../lib/boardAccess'
+  import { matchError, startFailureMessage } from '../lib/errors'
+  import {
+    capacityLabel,
+    getJoinAvailability,
+    isParticipant,
+    ownerParticipant,
+  } from '../lib/presentation'
+  import { ParticipantType, type MatchDto } from '../types'
 
   const route = useRoute()
   const router = useRouter()
-  const state = ref<PageState>('joining')
-  const message = ref<string | null>(null)
+  const auth = useAuthStore()
+  const userId = computed(() => auth.user?.id ?? (Number(auth.claims?.sub) || null))
+  const code = computed(() => (typeof route.query.code === 'string' ? route.query.code.trim() : ''))
+  const matchIdHint = computed(() => {
+    const hint = typeof route.query.matchId === 'string' ? Number(route.query.matchId) : 0
+    return Number.isSafeInteger(hint) && hint > 0 ? hint : null
+  })
+  const preview = shallowRef<MatchDto | null>(null)
+  const relatedGameId = shallowRef<number | null>(null)
+  const gameName = shallowRef('')
+  const loading = shallowRef(true)
+  const joining = shallowRef(false)
+  const problem = shallowRef('')
+  const retryPreview = shallowRef(false)
 
-  let attemptId = 0
+  const owner = computed(() => (preview.value ? ownerParticipant(preview.value) : null))
+  const availability = computed(() =>
+    preview.value
+      ? getJoinAvailability(preview.value, preview.value.maxPlayers, userId.value)
+      : null,
+  )
+  const otherMatches = computed(() =>
+    relatedGameId.value
+      ? { name: 'GameInfo', params: { gameId: relatedGameId.value }, query: { tab: 'matches' } }
+      : { name: 'Matches' },
+  )
 
-  function inviteCode(): string {
-    const raw = route.query.code
-    return typeof raw === 'string' ? raw.trim() : ''
+  let attempt = 0
+
+  function openMatch(match: MatchDto) {
+    return router.replace({
+      name: boardPlayer(match, userId.value) ? 'MatchPlay' : 'MatchWaiting',
+      params: { matchId: match.id },
+    })
+  }
+
+  async function loadPreview() {
+    const current = ++attempt
+    const inviteCode = code.value
+    const hint = matchIdHint.value
+    loading.value = !!inviteCode
+    joining.value = false
+    preview.value = null
+    relatedGameId.value = null
+    gameName.value = ''
+    problem.value = ''
+    retryPreview.value = false
+    if (!inviteCode) return
+
+    try {
+      const match = await matchesApi.previewInvitation(inviteCode)
+      if (current !== attempt) return
+      if (isParticipant(match, userId.value)) {
+        await openMatch(match)
+        return
+      }
+
+      preview.value = match
+      relatedGameId.value = match.gameId
+      gameName.value = getGameVisual(match).label
+      loading.value = false
+      const game = await gamesApi.show(match.gameId).catch(() => null)
+      if (current === attempt && game) gameName.value = game.displayName
+    } catch (caught) {
+      if (current !== attempt) return
+      const expired = isAxiosError(caught) && caught.response?.status === 404
+      if (expired && hint !== null) {
+        // El servidor puede haber retirado el enlace al iniciar la partida.
+        const previous = await matchesApi.show(hint).catch(() => null)
+        if (current !== attempt) return
+        if (previous && isParticipant(previous, userId.value)) {
+          await openMatch(previous)
+          return
+        }
+        relatedGameId.value = previous?.gameId ?? null
+      }
+      retryPreview.value = !expired
+      problem.value = expired ? 'Esta invitación ya no está disponible.' : matchError(caught)
+    } finally {
+      if (current === attempt) loading.value = false
+    }
   }
 
   async function join() {
-    const code = inviteCode()
-    if (!code) {
-      state.value = 'invalid'
-      return
-    }
-
-    const current = ++attemptId
-    state.value = 'joining'
-    message.value = null
-
+    if (joining.value || loading.value || !code.value || !availability.value?.allowed) return
+    const current = attempt
+    joining.value = true
+    problem.value = ''
     try {
-      const match = await matchesApi.joinByCode(code, {
-        type: ParticipantType.Player,
-      })
-      if (current !== attemptId) return
+      const match = await matchesApi.joinByCode(code.value, { type: ParticipantType.Player })
+      if (current !== attempt) return
       if (match.startErrorCode) toast.error(startFailureMessage)
-      await router.replace({
-        name: match.status === MatchStatus.Started ? 'MatchPlay' : 'MatchWaiting',
-        params: { matchId: match.id },
-      })
+      await openMatch(match)
     } catch (caught) {
-      if (current !== attemptId) return
-      state.value = 'error'
-      message.value = matchError(caught)
+      if (current === attempt) {
+        problem.value = matchError(caught)
+        const changed = isAxiosError(caught) && [404, 409].includes(caught.response?.status ?? 0)
+        if (changed) preview.value = null
+      }
+    } finally {
+      if (current === attempt) joining.value = false
     }
   }
 
-  onMounted(join)
+  watch([code, matchIdHint, userId], loadPreview, { immediate: true })
+  onBeforeUnmount(() => {
+    attempt++
+  })
 </script>
 
 <template>
-  <div class="mx-auto flex min-h-[60vh] w-full max-w-lg items-center justify-center">
+  <div class="mx-auto w-full max-w-lg">
     <section
-      v-if="state === 'joining'"
-      class="w-full rounded-xl border border-border bg-card p-8 text-center"
-      aria-busy="true"
+      class="space-y-4 rounded-xl border border-border bg-card p-5 sm:p-7"
+      :aria-busy="loading || joining"
     >
-      <LoaderCircle
-        :size="28"
-        class="mx-auto text-primary motion-safe:animate-spin"
-        aria-hidden="true"
-      />
-      <h1 class="mt-4 text-xl font-bold tracking-[-0.02em]">Uniéndote a la partida…</h1>
-      <p class="mt-2 text-sm text-muted-foreground">
-        Estamos validando el enlace de invitación y buscando un asiento libre.
-      </p>
-    </section>
-
-    <section
-      v-else-if="state === 'invalid'"
-      class="w-full rounded-xl border border-border bg-card p-8 text-center"
-    >
-      <span
-        class="mx-auto grid size-12 place-items-center rounded-full bg-surface text-muted-foreground"
-      >
-        <UserPlus :size="22" aria-hidden="true" />
-      </span>
-      <h1 class="mt-4 text-xl font-bold tracking-[-0.02em]">Enlace inválido</h1>
-      <p class="mt-2 text-sm text-muted-foreground">
-        El enlace no incluye un código de invitación. Pedile a quien organizó la partida que te lo
-        comparta de nuevo.
-      </p>
-      <Button as-child class="mt-5" variant="outline">
-        <RouterLink to="/games">Volver al catálogo</RouterLink>
-      </Button>
-    </section>
-
-    <section
-      v-else
-      role="alert"
-      class="w-full rounded-xl border border-danger/40 bg-danger-surface p-8 text-center"
-    >
-      <span class="mx-auto grid size-12 place-items-center rounded-full bg-background text-danger">
-        <TriangleAlert :size="22" aria-hidden="true" />
-      </span>
-      <h1 class="mt-4 text-xl font-bold tracking-[-0.02em] text-danger">
-        No pudimos unirte a la partida
+      <h1 class="text-2xl font-bold tracking-[-0.025em]">
+        {{ !code ? 'Enlace inválido' : preview ? gameName : 'Invitación a una partida' }}
       </h1>
-      <p class="mt-2 text-sm text-danger/90">{{ message }}</p>
-      <div class="mt-5 flex flex-wrap justify-center gap-2">
-        <Button variant="outline" @click="join">Reintentar</Button>
-        <Button as-child variant="ghost">
-          <RouterLink to="/games">Volver al catálogo</RouterLink>
+
+      <p v-if="loading" role="status" class="text-sm text-muted-foreground">Cargando invitación…</p>
+      <p v-else-if="!code" class="text-sm text-muted-foreground">
+        Pedile a quien organizó la partida que te mande el enlace.
+      </p>
+      <div v-else-if="preview" class="space-y-1">
+        <p>{{ owner ? `${owner.nickname} te invitó a jugar.` : 'Te invitaron a jugar.' }}</p>
+        <p class="text-sm text-muted-foreground">
+          {{ capacityLabel(preview, preview.maxPlayers) }}
+        </p>
+        <p v-if="!availability?.allowed" class="text-sm text-muted-foreground">
+          {{ availability?.reason }}
+        </p>
+      </div>
+
+      <p v-if="problem" role="alert" class="text-sm text-danger">{{ problem }}</p>
+      <div v-if="!loading" class="flex flex-wrap gap-2">
+        <Button v-if="availability?.allowed" :disabled="joining" @click="join">Unirse</Button>
+        <Button v-if="retryPreview" variant="outline" @click="loadPreview">Reintentar</Button>
+        <Button as-child :variant="availability?.allowed || retryPreview ? 'ghost' : 'outline'">
+          <RouterLink :to="otherMatches">Ver otras partidas</RouterLink>
         </Button>
       </div>
     </section>

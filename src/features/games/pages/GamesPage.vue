@@ -40,7 +40,7 @@
       <div>
         <h1 class="text-3xl font-bold tracking-[-0.035em] sm:text-4xl">Catálogo de juegos</h1>
         <p class="mt-3 max-w-xl text-base leading-7 text-muted-foreground">
-          Elegí un juego para ver sus reglas y, muy pronto, buscar partida.
+          Elegí un juego para ver sus reglas y buscar partida.
         </p>
       </div>
       <Button variant="outline" size="sm" :disabled="loading" @click="load()">

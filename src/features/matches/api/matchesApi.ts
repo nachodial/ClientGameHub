@@ -44,6 +44,13 @@ export const matchesApi = {
     return data
   },
 
+  async previewInvitation(joinCode: string): Promise<MatchDto> {
+    const { data } = await http.get<MatchDto>(
+      `/matches/invitations/${encodeURIComponent(joinCode)}`,
+    )
+    return data
+  },
+
   async start(matchId: number): Promise<MatchDto> {
     const { data } = await http.post<MatchDto>(`/matches/${matchId}/start`)
     return data

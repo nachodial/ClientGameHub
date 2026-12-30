@@ -1,7 +1,7 @@
 <script setup lang="ts">
   import { boardPlayer } from '../lib/boardAccess'
-  import { computed, onMounted, ref, watch } from 'vue'
-  import { useRouter } from 'vue-router'
+  import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+  import { useRoute, useRouter } from 'vue-router'
   import { RefreshCw, Search, SlidersHorizontal, X } from '@lucide/vue'
   import { Button } from '@/shared/ui/components/button'
   import { Input } from '@/shared/ui/components/input'
@@ -20,6 +20,8 @@
   import MatchesTable from '../components/MatchesTable.vue'
   import CreateMatchDialog from '../components/CreateMatchDialog.vue'
   import JoinMatchDialog from '../components/JoinMatchDialog.vue'
+  import { useMatchJoin } from '../composables/useMatchJoin'
+  import { useMatchesListViewStore } from '../stores/matchesListViewStore'
   import { MatchStatus, MatchVisibility, type MatchDto, type MatchListQuery } from '../types'
   import { startFailureMessage } from '../lib/errors'
   import { isParticipant, matchStatusLabel, matchVisibilityLabel } from '../lib/presentation'
@@ -29,26 +31,31 @@
   const props = defineProps<{
     /** Cuando se entrega, el listado se filtra y se crea sólo para este juego. */
     game?: GameDto
-    /** Estado externo de los diálogos (útil para abrirlos desde el header de la página). */
+    hideGameColumn?: boolean
+    mine?: boolean
     createOpen: boolean
-    joinOpen: boolean
   }>()
 
   const emit = defineEmits<{
     (e: 'update:createOpen', value: boolean): void
-    (e: 'update:joinOpen', value: boolean): void
-    (e: 'join', match: MatchDto): void
     (e: 'created', match: MatchDto): void
   }>()
 
   const auth = useAuthStore()
   const gamesStore = useGamesStore()
   const router = useRouter()
+  const route = useRoute()
+  const viewStore = useMatchesListViewStore()
+  const currentUserId = computed(() => {
+    const id = auth.user?.id ?? (auth.claims?.sub ? Number(auth.claims.sub) : null)
+    return id !== null && Number.isInteger(id) && id > 0 ? id : null
+  })
+  const initialUserId = currentUserId.value
+  const viewKey = `${initialUserId ?? 'guest'}:${route.fullPath}`
+  const savedView = viewStore.read(viewKey)
 
-  // Estado local de los diálogos, sincronizado bidireccionalmente con los props
-  // para que la página pueda abrirlos desde su header.
+  // La página también puede abrir el diálogo de creación desde su header.
   const localCreateOpen = ref(props.createOpen)
-  const localJoinOpen = ref(props.joinOpen)
 
   watch(
     () => props.createOpen,
@@ -56,14 +63,7 @@
       localCreateOpen.value = value
     },
   )
-  watch(
-    () => props.joinOpen,
-    (value) => {
-      localJoinOpen.value = value
-    },
-  )
   watch(localCreateOpen, (value) => emit('update:createOpen', value))
-  watch(localJoinOpen, (value) => emit('update:joinOpen', value))
   const PAGE_SIZE_OPTIONS = [10, 20, 50] as const
 
   const matches = ref<PagedResult<MatchDto> | null>(null)
@@ -71,28 +71,30 @@
   const refreshing = ref(false)
   const listError = ref<string | null>(null)
 
-  const page = ref(1)
-  const pageSize = ref(20)
-  const search = ref('')
-  const gameId = ref<number | null>(props.game?.id ?? null)
+  const page = ref(savedView?.page ?? 1)
+  const pageSize = ref(savedView?.pageSize ?? 20)
+  const search = ref(savedView?.search ?? '')
+  const gameId = ref<number | null>(props.game?.id ?? savedView?.gameId ?? null)
   // Por defecto mostramos lo que se puede unir ahora mismo: esperando jugadores
   // y visibilidad pública (igual comparables con «Todos los estados» / «Todas»).
-  const DEFAULT_STATUS = MatchStatus.Pending
-  const DEFAULT_VISIBILITY = MatchVisibility.Public
-  const status = ref<number | null>(DEFAULT_STATUS)
-  const visibility = ref<number | null>(DEFAULT_VISIBILITY)
-  const sort = ref('-createdAt')
+  const DEFAULT_STATUS = props.mine ? null : MatchStatus.Pending
+  const DEFAULT_VISIBILITY = props.mine ? null : MatchVisibility.Public
+  const status = ref<number | null>(savedView ? savedView.status : DEFAULT_STATUS)
+  const visibility = ref<number | null>(savedView ? savedView.visibility : DEFAULT_VISIBILITY)
+  const sort = ref(savedView?.sort ?? '-createdAt')
 
-  const filtersOpen = ref(false)
-
-  const joinMatch = ref<MatchDto | null>(null)
+  const filtersOpen = ref(savedView?.filtersOpen ?? false)
 
   let requestId = 0
   let searchTimer: ReturnType<typeof setTimeout> | null = null
 
-  const currentUserId = computed(() => {
-    const id = auth.user?.id ?? (auth.claims?.sub ? Number(auth.claims.sub) : null)
-    return id !== null && Number.isInteger(id) && id > 0 ? id : null
+  const { joinOpen, joinMatch, joiningMatchId, join, finishJoin } = useMatchJoin({
+    async onJoined(match) {
+      await router.push({
+        name: boardPlayer(match, currentUserId.value) ? 'MatchPlay' : 'MatchWaiting',
+        params: { matchId: match.id },
+      })
+    },
   })
 
   const totalPages = computed(() => matches.value?.totalPages ?? 0)
@@ -125,22 +127,29 @@
 
   function params(): MatchListQuery {
     return {
+      ...(props.mine ? { participantUserId: currentUserId.value ?? undefined } : {}),
       gameId: props.game?.id ?? gameId.value ?? undefined,
       status: (status.value ?? undefined) as MatchStatus | undefined,
       visibility: (visibility.value ?? undefined) as MatchVisibility | undefined,
-      search: search.value || undefined,
+      search: search.value.trim() || undefined,
       page: page.value,
       pageSize: pageSize.value,
       sort: sort.value,
     }
   }
 
-  /** Juegos para etiquetar filas y validar cupos: el juego de la pantalla tiene prioridad. */
+  /** El juego filtrado puede estar disponible antes que el catálogo completo. */
   const tableGames = computed<GameDto[]>(() => (props.game ? [props.game] : gamesStore.games))
   const gamesForFilter = computed<GameDto[]>(() => gamesStore.games)
 
   async function loadMatches({ silent = false } = {}) {
     const current = ++requestId
+    if (props.mine && currentUserId.value === null) {
+      matches.value = { items: [], page: 1, pageSize: pageSize.value, totalCount: 0, totalPages: 0 }
+      loading.value = false
+      refreshing.value = false
+      return
+    }
     if (silent) refreshing.value = true
     else loading.value = true
     listError.value = null
@@ -178,6 +187,11 @@
     visibility.value = DEFAULT_VISIBILITY
   }
 
+  function resetSearch() {
+    search.value = ''
+    clearFilters()
+  }
+
   function onJoin(match: MatchDto) {
     // El listado puede estar desactualizado: si ya participamos, directo a la sala.
     if (isParticipant(match, currentUserId.value)) {
@@ -188,8 +202,7 @@
       })
       return
     }
-    joinMatch.value = match
-    localJoinOpen.value = true
+    return join(match)
   }
 
   function onCreated(match: MatchDto) {
@@ -202,19 +215,39 @@
     })
   }
 
-  /** Unión correcta: cierra el diálogo y lleva a la sala de espera. */
-  function onJoined(match: MatchDto) {
-    if (match.startErrorCode) toast.error(startFailureMessage)
-    localJoinOpen.value = false
-    void router.push({
-      name: boardPlayer(match, currentUserId.value) ? 'MatchPlay' : 'MatchWaiting',
-      params: { matchId: match.id },
-    })
-  }
-
   onMounted(async () => {
     if (!props.game) void gamesStore.load()
-    await loadMatches()
+    const loadingMatches = loadMatches()
+    const request = requestId
+    await loadingMatches
+    if (savedView?.scrollTop && request === requestId) {
+      await nextTick()
+      if (request === requestId) window.scrollTo({ top: savedView.scrollTop })
+    }
+  })
+
+  onBeforeUnmount(() => {
+    requestId++
+    if (searchTimer) clearTimeout(searchTimer)
+    if (currentUserId.value !== initialUserId) return
+    viewStore.save(viewKey, {
+      page: page.value,
+      pageSize: pageSize.value,
+      search: search.value,
+      gameId: gameId.value,
+      status: status.value,
+      visibility: visibility.value,
+      sort: sort.value,
+      filtersOpen: filtersOpen.value,
+      scrollTop: window.scrollY,
+    })
+  })
+
+  watch(currentUserId, () => {
+    if (!props.mine) return
+    matches.value = null
+    page.value = 1
+    void loadMatches()
   })
 
   watch([gameId, status, visibility], () => {
@@ -255,13 +288,14 @@
 <template>
   <div class="space-y-4">
     <div class="flex flex-wrap items-center justify-between gap-3">
-      <div class="flex flex-wrap items-center gap-3">
-        <div class="flex items-center gap-2">
+      <div class="flex min-w-0 flex-wrap items-center gap-2 sm:gap-3">
+        <div class="flex w-full min-w-0 items-center gap-2 sm:w-auto">
           <Search :size="14" class="shrink-0 text-muted-foreground" aria-hidden="true" />
           <Input
             v-model="search"
-            placeholder="Buscar por código o jugador…"
-            class="w-64 sm:w-96"
+            type="search"
+            placeholder="Buscar por apodo…"
+            class="min-w-0 sm:w-72"
             aria-label="Buscar partidas"
           />
         </div>
@@ -304,7 +338,7 @@
         </Button>
       </div>
 
-      <p class="text-sm text-muted-foreground">
+      <p v-if="matches && !listError" class="text-sm text-muted-foreground" aria-live="polite">
         {{ totalCount }} {{ totalCount === 1 ? 'partida' : 'partidas' }}
       </p>
     </div>
@@ -312,12 +346,14 @@
     <div
       v-if="filtersOpen"
       id="matches-filters"
-      class="flex flex-wrap items-end gap-3 rounded-xl border border-border bg-card p-3"
+      class="grid gap-3 rounded-xl border border-border bg-card p-3 sm:grid-cols-2 lg:grid-cols-3"
     >
-      <div v-if="!props.game" class="flex items-center gap-2">
-        <span class="text-xs font-semibold text-muted-foreground">Juego</span>
+      <div v-if="!props.game" class="grid min-w-0 gap-1.5">
+        <label for="matches-filter-game" class="text-xs font-semibold text-muted-foreground"
+          >Juego</label
+        >
         <Select v-model="gameId">
-          <SelectTrigger class="w-48">
+          <SelectTrigger id="matches-filter-game" class="w-full">
             <SelectValue placeholder="Todos los juegos" />
           </SelectTrigger>
           <SelectContent>
@@ -330,10 +366,12 @@
           </SelectContent>
         </Select>
       </div>
-      <div class="flex items-center gap-2">
-        <span class="text-xs font-semibold text-muted-foreground">Estado</span>
+      <div class="grid min-w-0 gap-1.5">
+        <label for="matches-filter-status" class="text-xs font-semibold text-muted-foreground"
+          >Estado</label
+        >
         <Select v-model="status">
-          <SelectTrigger class="w-40">
+          <SelectTrigger id="matches-filter-status" class="w-full">
             <SelectValue placeholder="Todos los estados" />
           </SelectTrigger>
           <SelectContent>
@@ -347,10 +385,12 @@
           </SelectContent>
         </Select>
       </div>
-      <div class="flex items-center gap-2">
-        <span class="text-xs font-semibold text-muted-foreground">Visibilidad</span>
+      <div class="grid min-w-0 gap-1.5">
+        <label for="matches-filter-visibility" class="text-xs font-semibold text-muted-foreground"
+          >Visibilidad</label
+        >
         <Select v-model="visibility">
-          <SelectTrigger class="w-40">
+          <SelectTrigger id="matches-filter-visibility" class="w-full">
             <SelectValue placeholder="Todas" />
           </SelectTrigger>
           <SelectContent>
@@ -364,9 +404,15 @@
           </SelectContent>
         </Select>
       </div>
-      <Button type="button" variant="ghost" size="sm" class="ml-auto" @click="clearFilters">
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        class="justify-self-start sm:col-span-full"
+        @click="clearFilters"
+      >
         <X :size="14" data-icon="inline-start" aria-hidden="true" />
-        Limpiar
+        Restablecer filtros
       </Button>
     </div>
 
@@ -414,11 +460,29 @@
       >
         <RefreshCw :size="22" aria-hidden="true" />
       </span>
-      <h2 class="mt-4 text-lg font-bold">No se encontraron partidas</h2>
+      <h2 class="mt-4 text-lg font-bold">
+        {{
+          props.mine && !search.trim() && !activeFilterCount
+            ? 'Todavía no tenés partidas'
+            : 'No se encontraron partidas'
+        }}
+      </h2>
       <p class="mx-auto mt-1 max-w-md text-sm text-muted-foreground">
-        Prueba con otros filtros o creá una partida nueva.
+        {{
+          search.trim() || activeFilterCount
+            ? 'Probá con otra búsqueda o ajustá los filtros.'
+            : 'Podés crear una partida e invitar a alguien a jugar.'
+        }}
       </p>
-      <div class="mt-5 flex justify-center">
+      <div class="mt-5 flex flex-wrap justify-center gap-2">
+        <Button
+          v-if="search.trim() || activeFilterCount"
+          size="sm"
+          variant="outline"
+          @click="resetSearch"
+        >
+          Restablecer búsqueda
+        </Button>
         <Button size="sm" @click="localCreateOpen = true">Crear partida</Button>
       </div>
     </section>
@@ -434,6 +498,8 @@
         v-model:sort="sort"
         :matches="matches.items"
         :games="tableGames"
+        :hide-game-column="props.hideGameColumn"
+        :joining-match-id="joiningMatchId"
         :current-user-id="currentUserId"
         @join="onJoin"
       />
@@ -441,9 +507,11 @@
       <!-- Tamaño de página y paginado, siempre debajo de la tabla. -->
       <div class="mt-4 flex flex-wrap items-center justify-between gap-3">
         <div class="flex items-center gap-2">
-          <span class="text-xs font-semibold text-muted-foreground">por página</span>
+          <label for="matches-page-size" class="text-xs font-semibold text-muted-foreground"
+            >Partidas por página</label
+          >
           <Select v-model="pageSize">
-            <SelectTrigger class="w-20">
+            <SelectTrigger id="matches-page-size" class="w-20">
               <SelectValue :placeholder="String(pageSize)" />
             </SelectTrigger>
             <SelectContent>
@@ -477,6 +545,6 @@
     </section>
 
     <CreateMatchDialog v-model:open="localCreateOpen" :game="props.game" @created="onCreated" />
-    <JoinMatchDialog v-model:open="localJoinOpen" :match="joinMatch" @joined="onJoined" />
+    <JoinMatchDialog v-model:open="joinOpen" :match="joinMatch" @joined="finishJoin" />
   </div>
 </template>

@@ -6,7 +6,7 @@
   import { getGameVisual } from '../lib/presentation'
   import type { GameDto } from '../types'
 
-  const props = defineProps<{ game: GameDto }>()
+  const props = defineProps<{ game: GameDto; showMatches?: boolean }>()
 
   const visual = computed(() => getGameVisual(props.game))
 </script>
@@ -40,8 +40,15 @@
 
     <div class="flex items-center justify-between gap-3 sm:flex-col sm:items-end">
       <Button as-child variant="outline" size="sm">
-        <RouterLink :to="{ name: 'GameInfo', params: { gameId: game.id } }">
-          Ver juego <ArrowRight data-icon="inline-end" />
+        <RouterLink
+          :to="{
+            name: 'GameInfo',
+            params: { gameId: game.id },
+            query: showMatches ? { tab: 'matches' } : {},
+          }"
+        >
+          {{ showMatches ? 'Ver partidas' : 'Ver juego' }}
+          <ArrowRight data-icon="inline-end" aria-hidden="true" />
         </RouterLink>
       </Button>
     </div>

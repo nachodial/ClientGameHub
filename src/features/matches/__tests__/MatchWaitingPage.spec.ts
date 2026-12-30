@@ -11,12 +11,13 @@ import MatchWaitingPage from '../pages/MatchWaitingPage.vue'
 import { matchesApi } from '../api/matchesApi'
 import { gamesApi } from '@/features/games/api/gamesApi'
 import type { GameDto } from '@/features/games/types'
-import type { MatchDto } from '../types'
+import type { JoinMatchRequest, MatchDto } from '../types'
 import { MatchEndReason, MatchStatus, MatchVisibility, ParticipantType } from '../types'
 
 vi.mock('../api/matchesApi', () => ({
   matchesApi: {
     show: vi.fn<(matchId: number) => Promise<MatchDto>>(),
+    join: vi.fn<(matchId: number, request: JoinMatchRequest) => Promise<MatchDto>>(),
     leave: vi.fn<(matchId: number) => Promise<MatchDto>>(),
   },
 }))
@@ -28,6 +29,8 @@ vi.mock('@/features/games/api/gamesApi', () => ({
 
 const mockedShow = vi.mocked(matchesApi.show)
 const mockedGameShow = vi.mocked(gamesApi.show)
+const mockedJoin = vi.mocked(matchesApi.join)
+const mockedLeave = vi.mocked(matchesApi.leave)
 
 const game: GameDto = {
   id: 1,
@@ -123,6 +126,8 @@ describe('MatchWaitingPage', () => {
   beforeEach(() => {
     mockedShow.mockReset()
     mockedGameShow.mockReset()
+    mockedJoin.mockReset()
+    mockedLeave.mockReset()
     mockedShow.mockResolvedValue(makeMatch(1))
     mockedGameShow.mockResolvedValue(game)
   })
@@ -168,7 +173,7 @@ describe('MatchWaitingPage', () => {
       .findAll('svg')
       .filter((svg) => svg.classes().some((c) => c.startsWith('lucide-check')))
     expect(check).toHaveLength(0)
-    expect(wrapper.text()).toContain('Faltan 1 jugadores para el mínimo.')
+    expect(wrapper.text()).toContain('Falta 1 jugador para iniciar.')
     wrapper.unmount()
   })
 
@@ -207,6 +212,97 @@ describe('MatchWaitingPage', () => {
     expect(wrapper.text()).not.toContain('Cancelar partida')
     expect(wrapper.find('input').exists()).toBe(false)
     wrapper.unmount()
+  })
+
+  it('permite unirse a una sala pública desde el enlace directo', async () => {
+    mockedJoin.mockResolvedValue(makeMatch(2))
+    const { wrapper, router } = await mountPage(201)
+    try {
+      expect(mockedJoin).not.toHaveBeenCalled()
+      const unirse = wrapper
+        .findAll('header button')
+        .find((button) => button.text() === 'Unirse a la partida')
+      await unirse!.trigger('click')
+      await flushPromises()
+
+      expect(mockedJoin).toHaveBeenCalledWith(7, { type: ParticipantType.Player, password: null })
+      expect(document.querySelector('[data-slot="dialog-content"]')).toBeNull()
+      expect(router.currentRoute.value.name).toBe('MatchWaiting')
+      expect(wrapper.get('header').text()).toContain('Salir de la sala')
+      expect(wrapper.get('header').text()).not.toContain('Unirse a la partida')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('pide la contraseña al intentar entrar a una sala privada desde el enlace directo', async () => {
+    mockedShow.mockResolvedValue({ ...makeMatch(1), visibility: MatchVisibility.Private })
+    const { wrapper } = await mountPage(201)
+    try {
+      const unirse = wrapper
+        .findAll('header button')
+        .find((button) => button.text() === 'Unirse a la partida')
+      await unirse!.trigger('click')
+      await flushPromises()
+
+      const password = document.querySelector('[data-slot="dialog-content"] input[type="password"]')
+      expect(password).not.toBeNull()
+      expect(mockedJoin).not.toHaveBeenCalled()
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it.each([MatchStatus.Pending, MatchStatus.Started, MatchStatus.Finished, MatchStatus.Canceled])(
+    'oculta Unirse y Salir a visitantes cuando la partida está completa o fuera de espera (%i)',
+    async (status) => {
+      mockedShow.mockResolvedValue({ ...makeMatch(2), status, maxPlayers: 2 })
+      const { wrapper } = await mountPage(999)
+      try {
+        expect(wrapper.get('header').text()).not.toMatch(
+          /Unirse a la partida|Salir de la sala|Abandonar la partida/,
+        )
+        if (status === MatchStatus.Pending)
+          expect(wrapper.text()).toContain('La partida está completa.')
+      } finally {
+        wrapper.unmount()
+      }
+    },
+  )
+
+  it('mantiene la salida en el encabezado y permite confirmarla o cancelarla', async () => {
+    mockedShow.mockResolvedValue(makeMatch(2))
+    mockedLeave.mockResolvedValue(makeMatch(1))
+    const { wrapper, router } = await mountPage(201)
+    try {
+      expect(wrapper.get('h1').text()).toBe('4 en línea')
+      expect(wrapper.text()).not.toContain('Partida #7')
+      expect(wrapper.text()).not.toContain('Si salís, dejás tu lugar libre')
+
+      const salir = wrapper
+        .findAll('header button')
+        .find((button) => button.text() === 'Salir de la sala')
+      const panel = wrapper.get('#leave-confirmation')
+      expect(panel.isVisible()).toBe(false)
+      await salir!.trigger('click')
+      expect(panel.isVisible()).toBe(true)
+      expect(salir!.attributes('aria-expanded')).toBe('true')
+
+      const cancel = panel.findAll('button').find((button) => button.text() === 'Cancelar')
+      await cancel!.trigger('click')
+      expect(panel.isVisible()).toBe(false)
+      expect(mockedLeave).not.toHaveBeenCalled()
+
+      await salir!.trigger('click')
+      const confirm = panel.findAll('button').find((button) => button.text() === 'Confirmar salida')
+      await confirm!.trigger('click')
+      await flushPromises()
+      expect(mockedLeave).toHaveBeenCalledOnce()
+      expect(mockedLeave).toHaveBeenCalledWith(7)
+      expect(router.currentRoute.value.name).toBe('GameInfo')
+    } finally {
+      wrapper.unmount()
+    }
   })
 
   it('espera el estado real, descarta revisiones anteriores y cierra la conexión al salir', async () => {
@@ -251,6 +347,58 @@ describe('MatchWaitingPage', () => {
     expect(wrapper.text()).toContain('Sincronizando tablero…')
     wrapper.unmount()
     expect(disconnect).toHaveBeenCalledOnce()
+  })
+
+  it('mantiene el indicador de turno mientras el tablero espera el resultado de la jugada', async () => {
+    const proto = MatchHubClient.prototype
+    vi.spyOn(proto, 'connect').mockResolvedValue()
+    vi.spyOn(proto, 'disconnect').mockResolvedValue()
+    vi.spyOn(proto, 'status', 'get').mockReturnValue('connected')
+    const send = vi.spyOn(proto, 'sendAction').mockResolvedValue(null)
+    const connection = vi.spyOn(proto, 'onStatusChange')
+    const listen = vi.spyOn(proto, 'onStateUpdated')
+    mockedShow.mockResolvedValue({
+      ...makeMatch(2),
+      status: MatchStatus.Started,
+      revision: 3,
+      joinCode: null,
+    })
+
+    const { wrapper } = await mountPage(200, true)
+    try {
+      connection.mock.calls[0]![0]('connected')
+      const update = listen.mock.calls[0]![0]
+      const state = {
+        status: MatchStatus.Started,
+        revision: 3,
+        state: { boardState: Array.from({ length: 6 }, () => Array<number>(7).fill(0)), turn: 1 },
+        activeSeats: [1],
+        result: null,
+      }
+      update(state)
+      await vi.dynamicImportSettled()
+      await flushPromises()
+
+      const column = wrapper.get<HTMLButtonElement>(
+        'button[aria-label="Soltar ficha en columna 1"]',
+      )
+      const feedback = wrapper.get('.feedback')
+      const turnMessage = feedback.text()
+      expect(turnMessage).toContain('Tu turno')
+      expect(column.element.disabled).toBe(false)
+
+      await column.trigger('click')
+      expect(send).toHaveBeenCalledWith('PlacePiece', { column: 0 }, 3)
+      expect(column.element.disabled).toBe(true)
+      expect(feedback.text()).toBe(turnMessage)
+      expect(feedback.classes()).toContain('active')
+
+      update({ ...state, revision: 4, activeSeats: [2] })
+      await flushPromises()
+      expect(feedback.text()).toContain('Turno de Jugador1')
+    } finally {
+      wrapper.unmount()
+    }
   })
 
   it('mantiene visible el resultado al volver a la pestaña y durante una reconexión', async () => {

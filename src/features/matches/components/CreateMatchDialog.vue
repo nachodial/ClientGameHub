@@ -155,23 +155,23 @@
 
 <template>
   <Dialog :open="open" @update:open="emit('update:open', $event)">
-    <DialogContent>
+    <DialogContent class="max-h-[calc(100dvh-2rem)] overflow-y-auto">
       <DialogHeader>
         <DialogTitle>Crear partida</DialogTitle>
         <DialogDescription v-if="props.game">
           Partida para {{ props.game.displayName }}: elegí la visibilidad y las opciones.
         </DialogDescription>
         <DialogDescription v-else>
-          Elegí el juego, la visibilidad y las opciones de la sala.
+          Elegí el juego, la visibilidad y las opciones de la partida.
         </DialogDescription>
       </DialogHeader>
 
       <form @submit.prevent="submit" class="mt-5 space-y-5">
         <div class="grid gap-4" :class="{ 'sm:grid-cols-2': !props.game }">
           <div v-if="!props.game">
-            <div class="text-sm font-semibold">Juego</div>
+            <label for="create-match-game" class="text-sm font-semibold">Juego</label>
             <Select v-model="values.gameId" :disabled="gamesLoading">
-              <SelectTrigger class="w-full">
+              <SelectTrigger id="create-match-game" class="w-full" :aria-invalid="!!errors.gameId">
                 <SelectValue placeholder="Elegí un juego" />
               </SelectTrigger>
               <SelectContent>
@@ -180,18 +180,15 @@
                 </SelectItem>
               </SelectContent>
             </Select>
-            <p
-              v-if="errors.gameId || (!values.gameId && !gamesLoading)"
-              class="mt-1 text-xs font-medium text-danger"
-            >
-              {{ errors.gameId ?? 'Elegí un juego.' }}
+            <p v-if="errors.gameId" class="mt-1 text-xs font-medium text-danger">
+              {{ errors.gameId }}
             </p>
           </div>
 
           <div>
-            <div class="text-sm font-semibold">Visibilidad</div>
+            <label for="create-match-visibility" class="text-sm font-semibold">Visibilidad</label>
             <Select v-model="values.visibility" :disabled="!values.gameId || gamesLoading">
-              <SelectTrigger class="w-full">
+              <SelectTrigger id="create-match-visibility" class="w-full">
                 <SelectValue placeholder="Elegí una visibilidad" />
               </SelectTrigger>
               <SelectContent>
@@ -207,7 +204,7 @@
         </div>
 
         <div v-if="isPrivate" class="rounded-lg border border-border bg-surface/60 p-3.5">
-          <div class="text-sm font-semibold">Contraseña</div>
+          <label for="dialog-match-password" class="text-sm font-semibold">Contraseña</label>
           <div class="mt-2 flex flex-wrap gap-2">
             <Input
               id="dialog-match-password"
@@ -218,6 +215,7 @@
               placeholder="Contraseña para unirse"
               class="min-w-40 flex-1"
               :aria-invalid="!!errors.password"
+              :aria-describedby="errors.password ? 'create-match-password-error' : undefined"
               :disabled="!values.gameId || gamesLoading"
             />
             <Button
@@ -240,7 +238,11 @@
               <Sparkles :size="16" data-icon="inline-start" /> Generar
             </Button>
           </div>
-          <p v-if="errors.password" class="mt-1.5 text-xs font-medium text-danger">
+          <p
+            v-if="errors.password"
+            id="create-match-password-error"
+            class="mt-1.5 text-xs font-medium text-danger"
+          >
             {{ errors.password }}
           </p>
           <p class="mt-1.5 text-xs text-muted-foreground">

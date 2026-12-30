@@ -61,7 +61,7 @@ function makeMatch(overrides: Partial<MatchDto> = {}): MatchDto {
 
 describe('match presentation helpers', () => {
   it('describes status and visibility', () => {
-    expect(matchStatusLabel(MatchStatus.Pending)).toBe('Esperando jugadores')
+    expect(matchStatusLabel(MatchStatus.Pending)).toBe('En espera')
     expect(matchStatusLabel(MatchStatus.Started)).toBe('En juego')
     expect(matchStatusLabel(MatchStatus.Canceled)).toBe('Cancelada')
     expect(matchVisibilityLabel(MatchVisibility.Public)).toBe('Pública')
@@ -101,8 +101,8 @@ describe('match presentation helpers', () => {
   })
 
   it('builds an invite link and generates readable passwords', () => {
-    expect(buildInviteLink('abc 123', 'https://gamehub.test')).toBe(
-      'https://gamehub.test/join?code=abc%20123',
+    expect(buildInviteLink('abc 123', 42, 'https://gamehub.test')).toBe(
+      'https://gamehub.test/join?code=abc%20123&matchId=42',
     )
     expect(generatePassword()).toMatch(/^[A-HJ-NP-Za-km-z2-9!"#$%&/?@~¨*_:;,.^.-]{10}$/)
   })

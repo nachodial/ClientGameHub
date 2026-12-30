@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { ChevronDown } from '@lucide/vue'
-const props = defineProps<{ rows: number[][]; enabled: boolean; winning: Set<number> }>()
+const props = defineProps<{ rows: number[][]; enabled: boolean; winning: Set<number>; readOnly?: boolean }>()
 const last = ref(-1)
 watch(
   () => props.rows,
@@ -17,17 +17,18 @@ watch(
 defineEmits<{ choose: [column: number] }>()
 </script>
 <template>
-  <div class="board">
-    <button v-for="col in 7" :key="col" type="button" class="column" :aria-label="'Soltar ficha en columna ' + col"
-      :disabled="!enabled || rows[0]?.[col - 1] !== 0" @click="$emit('choose', col - 1)">
+  <div class="board" :aria-hidden="readOnly ? true : undefined">
+    <component :is="readOnly ? 'div' : 'button'" v-for="col in 7" :key="col" class="column"
+      v-bind="readOnly ? {} : { type: 'button', 'aria-label': 'Soltar ficha en columna ' + col, disabled: !enabled || rows[0]?.[col - 1] !== 0 }"
+      @click="!readOnly && $emit('choose', col - 1)">
       <span class="column-label">{{ col }}
         <ChevronDown aria-hidden="true" :size="12" />
       </span><span v-for="(row, i) in rows" :key="i" class="cell" :data-piece="row[col - 1]"
-        :class="{ win: winning.has(i * 7 + col - 1), latest: last === i * 7 + col - 1 }" aria-hidden="true"><span
+        :class="{ win: winning.has(i * 7 + col - 1), latest: !readOnly && last === i * 7 + col - 1 }" aria-hidden="true"><span
           class="disc">{{ ['', '●', '◆'][row[col - 1] ?? 0] }}</span></span>
-    </button>
+    </component>
   </div>
-  <table class="sr-only">
+  <table class="sr-only" :aria-label="readOnly ? 'Fichas del tablero final' : 'Fichas del tablero'">
     <tbody>
       <tr v-for="(row, i) in rows" :key="i">
         <td v-for="(cell, j) in row" :key="j">{{ ['Vacía', 'Roja', 'Amarilla'][cell] }}</td>

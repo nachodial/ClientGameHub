@@ -41,7 +41,7 @@
         {{ appConfig.app.name }}
       </RouterLink>
 
-      <div v-if="!props.compact" class="ml-5 hidden items-center gap-1 md:flex">
+      <div v-if="!props.compact" class="ml-5 hidden items-center gap-1 lg:flex">
         <RouterLink
           to="/games"
           class="rounded-md px-3 py-2 text-sm font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
@@ -53,16 +53,6 @@
           class="rounded-md px-3 py-2 text-sm font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
           active-class="bg-muted text-foreground"
           >Partidas</RouterLink
-        >
-        <a
-          href="#friends"
-          class="rounded-md px-3 py-2 text-sm font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-          >Amigos</a
-        >
-        <a
-          href="#activity"
-          class="rounded-md px-3 py-2 text-sm font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-          >Actividad</a
         >
       </div>
 
@@ -85,9 +75,10 @@
           type="button"
           variant="ghost"
           size="icon"
-          class="md:hidden"
-          aria-label="Abrir navegación"
+          class="lg:hidden"
+          :aria-label="menuOpen ? 'Cerrar navegación' : 'Abrir navegación'"
           :aria-expanded="menuOpen"
+          aria-controls="app-nav-menu"
           @click="menuOpen = !menuOpen"
         >
           <Menu :size="18" />
@@ -95,7 +86,13 @@
       </div>
     </nav>
 
-    <div v-if="menuOpen && !props.compact" class="border-t border-border px-4 py-3 md:hidden">
+    <nav
+      v-if="!props.compact"
+      v-show="menuOpen"
+      id="app-nav-menu"
+      aria-label="Menú principal"
+      class="border-t border-border px-4 py-3 lg:hidden"
+    >
       <div class="mx-auto flex max-w-7xl flex-col gap-1">
         <RouterLink
           to="/games"
@@ -108,18 +105,6 @@
           class="rounded-md px-3 py-2 text-sm font-semibold hover:bg-muted"
           @click="menuOpen = false"
           >Partidas</RouterLink
-        >
-        <a
-          href="#friends"
-          class="rounded-md px-3 py-2 text-sm font-semibold hover:bg-muted"
-          @click="menuOpen = false"
-          >Amigos</a
-        >
-        <a
-          href="#activity"
-          class="rounded-md px-3 py-2 text-sm font-semibold hover:bg-muted"
-          @click="menuOpen = false"
-          >Actividad</a
         >
         <RouterLink
           v-if="!auth.isRegistered"
@@ -136,6 +121,6 @@
           >Crear cuenta</RouterLink
         >
       </div>
-    </div>
+    </nav>
   </header>
 </template>

@@ -2,10 +2,12 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { toast } from 'vue-sonner'
 import MatchesPage from '../pages/MatchesPage.vue'
 import CreateMatchDialog from '../components/CreateMatchDialog.vue'
 import { matchesApi } from '../api/matchesApi'
 import { gamesApi } from '@/features/games/api/gamesApi'
+import { useAuthStore } from '@/features/auth/stores/authStore'
 import type { PagedResult } from '@/shared/types/pagination'
 import type { GameDto } from '@/features/games/types'
 import type { MatchDto } from '../types'
@@ -25,6 +27,9 @@ vi.mock('@/features/games/api/gamesApi', () => ({
   gamesApi: {
     index: vi.fn<() => Promise<unknown[]>>(),
   },
+}))
+vi.mock('vue-sonner', () => ({
+  toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
 }))
 
 const mockedIndex = vi.mocked(matchesApi.index)
@@ -103,18 +108,32 @@ function makeRouter(_query: Record<string, string | string[]> = {}) {
     routes: [
       { path: '/matches', name: 'Matches', component: { template: '<div />' } },
       { path: '/matches/:matchId(\\d+)', name: 'MatchWaiting', component: { template: '<div />' } },
+      {
+        path: '/matches/:matchId(\\d+)/play',
+        name: 'MatchPlay',
+        component: { template: '<div />' },
+      },
     ],
   })
   return router
 }
 
-async function mountPage(query: Record<string, string | string[]> = {}) {
+async function mountPage(query: Record<string, string | string[]> = {}, userId?: number) {
   const router = makeRouter(query)
   await router.push({ path: '/matches', query })
   await router.isReady()
 
+  const pinia = createPinia()
+  if (userId)
+    useAuthStore(pinia).user = {
+      id: userId,
+      nickname: 'Ana',
+      avatar: null,
+      email: null,
+      roles: ['Guest'],
+    }
   const wrapper = mount(MatchesPage, {
-    global: { plugins: [router, createPinia()] },
+    global: { plugins: [router, pinia] },
     attachTo: document.body,
   })
   await flushPromises()
@@ -134,11 +153,13 @@ describe('MatchesPage', () => {
     mockedGamesIndex.mockReset()
     mockedJoin.mockReset()
     mockedCreateCustom.mockReset()
+    vi.mocked(toast.error).mockClear()
     mockedGamesIndex.mockResolvedValue([])
     mockedIndex.mockResolvedValue(result)
   })
 
   it('renderiza el listado y llama a la API con los filtros por defecto', async () => {
+    mockedGamesIndex.mockResolvedValue([makeGame(1, { displayName: '4 en línea' })])
     const { wrapper } = await mountPage()
 
     expect(mockedIndex).toHaveBeenCalledWith({
@@ -151,7 +172,10 @@ describe('MatchesPage', () => {
       sort: '-createdAt',
     })
     expect(wrapper.text()).toContain('Partidas')
-    expect(wrapper.text()).toContain('#7')
+    const table = wrapper.get('table')
+    expect(table.findAll('thead th').map((cell) => cell.text())).not.toContain('ID')
+    expect(table.get('tbody').text()).not.toContain('#7')
+    expect(table.get('tbody').text()).toContain('4 en línea')
     expect(wrapper.text()).toContain('Ana')
     expect(wrapper.text()).not.toContain('No se encontraron partidas')
   })
@@ -160,6 +184,30 @@ describe('MatchesPage', () => {
     await mountPage()
 
     expect(mockedGamesIndex).toHaveBeenCalledTimes(1)
+  })
+
+  it('Mis partidas incluye privadas y resultados, con una acción para cada estado', async () => {
+    mockedIndex.mockResolvedValue({
+      ...result,
+      items: [
+        { ...pendingMatch, visibility: MatchVisibility.Private },
+        { ...pendingMatch, id: 8, status: MatchStatus.Started, revision: 1 },
+        { ...pendingMatch, id: 9, status: MatchStatus.Finished, revision: 7 },
+        { ...pendingMatch, id: 10, status: MatchStatus.Canceled },
+      ],
+    })
+    const { wrapper } = await mountPage({ tab: 'mine' }, 5)
+
+    expect(mockedIndex).toHaveBeenCalledWith(
+      expect.objectContaining({ participantUserId: 5, status: undefined, visibility: undefined }),
+    )
+    expect(
+      wrapper
+        .get('table tbody')
+        .findAll('a')
+        .map((link) => link.text()),
+    ).toEqual(['Ir a la sala de espera', 'Retomar partida', 'Ver tablero final', 'Ver detalle'])
+    expect(wrapper.get('table tbody a[href="/matches/9/play"]').text()).toBe('Ver tablero final')
   })
 
   it('el botón Actualizar vuelve a pedir el listado desde la primera página', async () => {
@@ -183,7 +231,7 @@ describe('MatchesPage', () => {
     )
   })
 
-  it('deshabilita el botón de unirse cuando el cupo de la partida está lleno', async () => {
+  it('muestra que la partida está completa en ambas vistas del listado', async () => {
     mockedGamesIndex.mockResolvedValue([makeGame(1, { displayName: '4 en línea', maxPlayers: 4 })])
     mockedIndex.mockResolvedValue({
       ...result,
@@ -207,17 +255,11 @@ describe('MatchesPage', () => {
     const { wrapper } = await mountPage({ gameId: '1' })
     await flushPromises()
 
-    const rowButtons = wrapper
-      .findAll('table tbody tr td button')
-      .filter(
-        (button) =>
-          button.text() === 'Unirse' || button.text().includes('La partida está completa'),
-      )
-    expect(rowButtons).toHaveLength(1)
-    const fullButton = rowButtons[0]
-    expect(fullButton).toBeDefined()
-    expect(fullButton!.text()).toContain('La partida está completa')
-    expect(fullButton!.attributes('disabled')).toBeDefined()
+    for (const selector of ['table tbody', 'ul[aria-label="Partidas encontradas"]']) {
+      const matches = wrapper.get(selector)
+      expect(matches.text()).toContain('La partida está completa.')
+      expect(matches.find('button').exists()).toBe(false)
+    }
   })
 
   it('preseleciona el juego cuando se llega desde una ficha de juego (?gameId)', async () => {
@@ -264,7 +306,8 @@ describe('MatchesPage', () => {
     const { wrapper } = await mountPage({ gameId: '1' })
 
     await flushPromises()
-    expect(wrapper.text()).toContain('#7')
+    expect(wrapper.get('table tbody').text()).toContain('4 en línea')
+    expect(mockedIndex).toHaveBeenLastCalledWith(expect.objectContaining({ gameId: 1 }))
   })
 
   it('muestra el estado vacío cuando no hay partidas', async () => {
@@ -346,7 +389,7 @@ describe('MatchesPage', () => {
     expect(dialogContent!.textContent).toContain('Crear partida')
   })
 
-  it('al unirse correctamente navega a la sala de espera', async () => {
+  it('al unirse a una partida pública navega a la sala de espera sin abrir un diálogo', async () => {
     mockedGamesIndex.mockResolvedValue([makeGame(1, { maxPlayers: 4 })])
     mockedJoin.mockResolvedValue({
       ...pendingMatch,
@@ -372,19 +415,54 @@ describe('MatchesPage', () => {
     await unirse()!.trigger('click')
     await flushPromises()
 
-    const dialogContent = document.querySelector<HTMLElement>('[data-slot="dialog-content"]')
-    expect(dialogContent).not.toBeNull()
-
-    const form = dialogContent!.querySelector('form')
-    form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
-    await flushPromises()
-
+    expect(document.querySelector('[data-slot="dialog-content"]')).toBeNull()
     expect(mockedJoin).toHaveBeenCalledWith(
       7,
       expect.objectContaining({ type: ParticipantType.Player, password: null }),
     )
     expect(router.currentRoute.value.name).toBe('MatchWaiting')
     expect(router.currentRoute.value.params.matchId).toBe('7')
+  })
+
+  it('evita uniones duplicadas y permite reintentar si falla el ingreso directo', async () => {
+    let rejectJoin!: (error: Error) => void
+    const firstJoin = new Promise<MatchDto>((_, reject) => {
+      rejectJoin = reject
+    })
+    mockedJoin.mockReturnValueOnce(firstJoin).mockResolvedValueOnce(pendingMatch)
+    const { wrapper, router } = await mountPage()
+
+    const unirse = wrapper.get('table tbody button')
+    await unirse.trigger('click')
+    expect(unirse.attributes('disabled')).toBeDefined()
+    await unirse.trigger('click')
+    expect(mockedJoin).toHaveBeenCalledTimes(1)
+
+    rejectJoin(new Error('Internal exception in MatchService'))
+    await flushPromises()
+    expect(toast.error).toHaveBeenCalledWith('Algo salió mal. Volvé a intentarlo.')
+    expect(router.currentRoute.value.name).toBe('Matches')
+    expect(unirse.attributes('disabled')).toBeUndefined()
+
+    await unirse.trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.name).toBe('MatchWaiting')
+  })
+
+  it('pide la contraseña antes de intentar unirse a una partida privada', async () => {
+    mockedIndex.mockResolvedValue({
+      ...result,
+      items: [{ ...pendingMatch, visibility: MatchVisibility.Private }],
+    })
+    const { wrapper } = await mountPage()
+
+    await wrapper.get('table tbody button').trigger('click')
+    await flushPromises()
+
+    expect(
+      document.querySelector('[data-slot="dialog-content"] input[type="password"]'),
+    ).not.toBeNull()
+    expect(mockedJoin).not.toHaveBeenCalled()
   })
 
   it('al crear una partida correctamente navega a la sala de espera', async () => {

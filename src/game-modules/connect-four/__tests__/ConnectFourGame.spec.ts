@@ -54,4 +54,31 @@ describe('4 en línea', () => {
     expect(wrapper.get('[role="alert"]').text()).toContain('leer el tablero')
     expect(wrapper.find('button').exists()).toBe(false)
   })
+
+  it('muestra las fichas y la línea ganadora del tablero final sin controles de jugada', async () => {
+    const input = game()
+    const rows = Array.from({ length: 6 }, () => Array<number>(7).fill(0))
+    rows[5] = [1, 1, 1, 1, 0, 0, 0]
+    const wrapper = mount(ConnectFourGame, { props: { input } })
+    await wrapper.setProps({
+      input: {
+        ...input,
+        enabled: false,
+        snapshot: {
+          status: 2,
+          revision: 5,
+          activeSeats: [],
+          result: { reason: 0, winnerSeats: [1] },
+          state: { boardState: rows, turn: 2 },
+        },
+      },
+    })
+
+    expect(wrapper.get('#final-board-title').text()).toBe('Tablero final')
+    expect(wrapper.get('table').attributes('aria-label')).toBe('Fichas del tablero final')
+    expect(wrapper.findAll('button')).toHaveLength(0)
+    expect(wrapper.findAll('.cell.win')).toHaveLength(4)
+    await wrapper.get('.column').trigger('click')
+    expect(input.send).not.toHaveBeenCalled()
+  })
 })

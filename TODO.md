@@ -34,7 +34,8 @@
 - [ ] Conectar la vista de gameplay con el hub de la partida.
 - [ ] Enviar las acciones del jugador al backend mediante SignalR.
 - [ ] Recibir y representar las actualizaciones del estado de la partida.
-- [ ] Mostrar los resultados y el estado final de la partida.
+- [x] Mostrar el resultado y el estado de la partida en «Ver tablero final».
+- [ ] Ofrecer una revancha desde el tablero final. Depende de un sistema de notificaciones que invite a quienes jugaron la partida anterior y les permita aceptar la nueva invitación.
 - [ ] Gestionar la desconexión, reconexión y salida del jugador durante una partida.
 
 ## 6. Matchmaking rápido — futuro
